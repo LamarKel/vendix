@@ -67,7 +67,9 @@ Con `LICENSE_ENABLED=true`, una empresa sin licencia vigente queda en solo lectu
 
 ### Instalación, uso sin internet y respaldos
 
-Guía completa: `docs/instalacion-local.md`.
+Guía completa: `docs/instalacion-local.md` (PC del negocio) y `docs/instalacion-servidor.md` (nube:
+`scripts/instalar-servidor.sh` y `scripts/actualizar-servidor.sh`). En actualizaciones usar
+`erp:sincronizar-permisos` (no `RolePermissionSeeder`, que reescribe los roles base de cada empresa).
 
 - Nada de CDN: fuentes, estilos y scripts se sirven desde la propia instalación. Inter y Manrope
   viven en `public/fonts/erp` (`fuentes.css`, enlazado con `LocalFontProvider`).

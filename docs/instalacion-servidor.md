@@ -1,0 +1,72 @@
+# Instalación en la nube (un servidor para todos los clientes)
+
+Un solo servidor con Vendix; cada cliente es una **empresa** dentro del sistema. Para instalar en
+la PC de un negocio (sin internet), ver `instalacion-local.md`.
+
+## 1. Lo que necesita antes
+
+- Un VPS con **Ubuntu 24.04** limpio: 2 vCPU y 4 GB de RAM alcanzan para empezar
+  (DigitalOcean, Hetzner, Contabo, Vultr...).
+- Un **dominio o subdominio** (p. ej. `app.vendix.do`) con un registro **A** apuntando a la IP del
+  servidor. Espere a que resuelva (`ping app.vendix.do`) antes de instalar: el certificado SSL lo
+  necesita.
+- Acceso al repo. Si es privado, una **deploy key**:
+
+  ```bash
+  ssh root@IP
+  ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""   # en el servidor
+  cat ~/.ssh/id_ed25519.pub
+  ```
+
+  En GitHub: repo → Settings → Deploy keys → Add deploy key → pegue la clave (solo lectura).
+  Luego `ssh -T git@github.com` y acepte la huella.
+
+## 2. Instalar
+
+```bash
+scp scripts/instalar-servidor.sh root@IP:/root/
+ssh root@IP
+DOMINIO=app.vendix.do CORREO=tu@correo.com bash /root/instalar-servidor.sh
+```
+
+Tarda unos 10 minutos. Instala PHP 8.3, PostgreSQL 18, Nginx, Node, Composer, el worker de colas
+(Supervisor), el programador (cron), el certificado SSL y el firewall; crea la base, el `.env` de
+producción y el super-admin. **Al final imprime la contraseña del super-admin: guárdela** y
+cámbiela al entrar.
+
+Para probar sin dominio: `SIN_SSL=1 DOMINIO=IP-del-servidor ...`.
+
+## 3. Después de instalar
+
+1. Entre a `https://app.vendix.do/admin` con su correo.
+2. **Empresas → Crear**: la primera empresa (o `php artisan erp:crear-empresa`).
+3. En el `.env` (`/var/www/vendix/.env`) defina `RESPALDO_COPIA_DIRECTORIO` (un volumen o disco
+   aparte) y corra `sudo -u www-data php artisan optimize`. Un respaldo en el mismo disco no sirve
+   si el servidor se pierde. Lo ideal además: activar los snapshots automáticos del proveedor.
+4. `sudo -u www-data php artisan erp:verificar-instalacion`: no debe quedar nada en CRÍTICO.
+
+## 4. Un cliente nuevo
+
+Desde el panel, sin tocar el servidor: crear la empresa, cargar sus secuencias NCF, configurar el
+e-CF (URL y API key del PAC), sucursales, cajas, impresora, usuarios (PIN a supervisores) e
+importar productos (Productos → Importar desde Excel).
+
+## 5. Actualizar
+
+```bash
+ssh root@IP
+bash /var/www/vendix/scripts/actualizar-servidor.sh
+```
+
+Hace respaldo, pone el sistema en mantenimiento unos segundos, baja el código, compila, migra,
+agrega permisos nuevos al rol Administrador (sin tocar los roles que cada cliente ajustó) y
+reinicia el worker.
+
+## 6. Si algo falla
+
+| Síntoma | Revisar |
+|---|---|
+| Error 500 | `tail -50 /var/www/vendix/storage/logs/laravel-$(date +%F).log` |
+| e-CF se quedan en Pendiente | `supervisorctl status` (worker en RUNNING) |
+| No hay respaldos | `crontab -l -u www-data` y `php artisan schedule:list` |
+| Certificado | `certbot renew --dry-run` (se renueva solo) |

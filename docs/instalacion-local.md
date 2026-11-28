@@ -20,7 +20,7 @@ composer install --no-dev --optimize-autoloader
 npm ci && npm run build
 php artisan migrate --force
 php artisan storage:link
-# En el .env: APP_ENV=production, APP_DEBUG=false y SUPER_ADMIN_PASSWORD (mínimo 12 caracteres)
+# En el .env: APP_ENV=production, APP_DEBUG=false, SUPER_ADMIN_EMAIL y SUPER_ADMIN_PASSWORD (mínimo 12 caracteres)
 php artisan db:seed --class=FilamentAdminSeeder --force
 php artisan db:seed --class=RolePermissionSeeder --force
 # Primera empresa (sin ella el super-admin no tiene a dónde entrar: 404 después del login)

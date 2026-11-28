@@ -9,7 +9,9 @@ use RuntimeException;
 
 /**
  * Super-admins del sistema: sin empresa propia, ven y administran todas las empresas (tenants).
- * Se siembran dos por seguridad — si uno pierde acceso, el otro puede recuperar el sistema.
+ * Salen del .env: SUPER_ADMIN_EMAIL (obligatorio en producción) y, opcional, SUPER_ADMIN_EMAIL_2
+ * como respaldo por si el primero pierde acceso. Fuera de producción, sin correo se usa
+ * admin@vendix.test.
  *
  * La contraseña inicial sale de SUPER_ADMIN_PASSWORD (config/instalacion.php). En producción es
  * obligatoria: sin ella el seeder aborta antes de crear nada. La contraseña demo solo existe
@@ -22,14 +24,13 @@ class FilamentAdminSeeder extends Seeder
 
     public const LONGITUD_MINIMA_PRODUCCION = 12;
 
+    /** Correo del super-admin de desarrollo/tests (sin SUPER_ADMIN_EMAIL). */
+    public const EMAIL_DEMO = 'admin@vendix.test';
+
     public function run(): void
     {
+        $admins = $this->admins();
         $password = $this->passwordInicial();
-
-        $admins = [
-            ['email' => 'eugeniososa0925@gmail.com',   'name' => 'Super Admin'],
-            ['email' => 'fesrsoft25@gmail.com',  'name' => 'Super Admin 2'],
-        ];
 
         foreach ($admins as $datos) {
             $user = User::firstOrCreate(
@@ -54,6 +55,35 @@ class FilamentAdminSeeder extends Seeder
                 );
             }
         }
+    }
+
+    /** @return array<int, array{email: string, name: string}> */
+    private function admins(): array
+    {
+        $email = trim((string) config('instalacion.super_admin_email'));
+
+        if ($email === '') {
+            if (app()->isProduction()) {
+                throw new RuntimeException('Defina SUPER_ADMIN_EMAIL en el .env antes de sembrar el super-admin en producción.');
+            }
+
+            $email = self::EMAIL_DEMO;
+        }
+
+        $admins = [['email' => mb_strtolower($email), 'name' => (string) (config('instalacion.super_admin_name') ?: 'Administrador Vendix')]];
+
+        $segundo = trim((string) config('instalacion.super_admin_email_2'));
+        if ($segundo !== '' && mb_strtolower($segundo) !== $admins[0]['email']) {
+            $admins[] = ['email' => mb_strtolower($segundo), 'name' => 'Administrador Vendix 2'];
+        }
+
+        foreach ($admins as $a) {
+            if (! filter_var($a['email'], FILTER_VALIDATE_EMAIL)) {
+                throw new RuntimeException("SUPER_ADMIN_EMAIL no es un correo válido: {$a['email']}");
+            }
+        }
+
+        return $admins;
     }
 
     private function passwordInicial(): string

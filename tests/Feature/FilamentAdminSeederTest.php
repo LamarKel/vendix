@@ -16,6 +16,7 @@ class FilamentAdminSeederTest extends TestCase
     private function enProduccion(): void
     {
         $this->app->detectEnvironment(fn () => 'production');
+        config(['instalacion.super_admin_email' => 'kelvin@vendix.do']);
     }
 
     public function test_fuera_de_produccion_usa_la_contrasena_demo(): void
@@ -24,7 +25,8 @@ class FilamentAdminSeederTest extends TestCase
 
         $admins = User::where('es_super_admin', true)->get();
 
-        $this->assertCount(2, $admins);
+        $this->assertCount(1, $admins);
+        $this->assertSame(FilamentAdminSeeder::EMAIL_DEMO, $admins->first()->email);
         $this->assertTrue(Hash::check(FilamentAdminSeeder::PASSWORD_DEMO, $admins->first()->password));
     }
 
@@ -82,5 +84,32 @@ class FilamentAdminSeederTest extends TestCase
         (new FilamentAdminSeeder)->run();
 
         $this->assertTrue(Hash::check('cambiada-por-el-usuario', $admin->fresh()->password));
+    }
+
+    public function test_en_produccion_sin_correo_no_crea_nada(): void
+    {
+        $this->enProduccion();
+        config(['instalacion.super_admin_email' => null, 'instalacion.super_admin_password' => 'Una-Clave-Larga-2026']);
+
+        try {
+            (new FilamentAdminSeeder)->run();
+            $this->fail('El seeder debió abortar.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('SUPER_ADMIN_EMAIL', $e->getMessage());
+        }
+
+        $this->assertSame(0, User::where('es_super_admin', true)->count());
+    }
+
+    public function test_usa_el_correo_del_env_y_el_segundo_opcional(): void
+    {
+        config(['instalacion.super_admin_email' => 'Dueno@Mi-Empresa.do', 'instalacion.super_admin_email_2' => 'soporte@mi-empresa.do']);
+
+        (new FilamentAdminSeeder)->run();
+
+        $this->assertEqualsCanonicalizing(
+            ['dueno@mi-empresa.do', 'soporte@mi-empresa.do'],
+            User::where('es_super_admin', true)->pluck('email')->all(),
+        );
     }
 }

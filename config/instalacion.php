@@ -10,6 +10,11 @@ return [
      */
     'super_admin_password' => env('SUPER_ADMIN_PASSWORD'),
 
+    /* Correo y nombre del super-admin (obligatorio en producción) y un segundo opcional. */
+    'super_admin_email' => env('SUPER_ADMIN_EMAIL'),
+    'super_admin_name' => env('SUPER_ADMIN_NAME', 'Administrador Vendix'),
+    'super_admin_email_2' => env('SUPER_ADMIN_EMAIL_2'),
+
     /*
      * Versión mínima de PostgreSQL. La búsqueda sin acentos (collation no determinística con
      * LIKE) solo funciona desde la 18; con una anterior fallan el buscador del POS y los listados.

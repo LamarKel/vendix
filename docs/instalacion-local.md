@@ -120,7 +120,7 @@ php artisan erp:verificar-instalacion
 | Función | Sin internet |
 |---|---|
 | Vender, cobrar, imprimir, reportes, inventario | Funciona normal. |
-| e-CF | La venta se registra y queda pendiente; se envía sola al volver la conexión (reintento cada 5 minutos). El QR sale cuando la DGII lo acepta. |
+| e-CF | La venta se registra y queda pendiente; se envía sola al volver la conexión (reintento cada 5 minutos). Mientras no esté firmado, el impreso lleva la leyenda de contingencia; el QR sale en cuanto el e-CF se firma. |
 | Consulta de RNC | No disponible: se escribe el nombre a mano. |
 | Licencia | Una licencia ya validada sigue vigente hasta su fecha de vencimiento. |
 | Actualizaciones (`git pull`, `composer`, `npm`) | Requieren conexión. |

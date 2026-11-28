@@ -64,6 +64,13 @@ Route::middleware(['auth', EstablecerEmpresaPermisos::class, 'throttle:pdf'])->g
         ->middleware('can:cotizaciones.exportar')
         ->name('cotizaciones.pdf');
 
+    // Plantilla de importación de productos (no tiene datos de nadie: solo encabezados y ejemplo).
+    Route::get('/productos/plantilla-importacion', fn () => response()
+        ->download(app(\App\Services\ImportarProductosService::class)->plantilla(), 'plantilla-productos-vendix.xlsx')
+        ->deleteFileAfterSend())
+        ->middleware('can:productos.crear')
+        ->name('productos.plantilla');
+
     Route::get('/arqueos-caja/{arqueoCaja}/pdf', ArqueoCajaPdfController::class)
         ->middleware('can:gestionar_arqueo_caja')
         ->name('arqueos-caja.pdf');

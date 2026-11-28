@@ -267,6 +267,12 @@ localidad con su existencia antes/después.
 - Alertas diarias (`inventario:alertas`, 7:30): mercancía en recepción sin moverse N días y
   resumen antirrobo de ayer (`AlertaAntirroboService`, umbrales por empresa).
 
+Importar productos (`App\Services\ImportarProductosService`, Productos → Importar desde Excel;
+plantilla en `route('productos.plantilla')`): .xlsx/.csv, busca por código (sin mayúsculas) dentro de
+la empresa, crea o actualiza; todo o nada (si una fila falla no se importa ninguna y se listan los
+errores por fila). La existencia solo se usa al crear (llega a la Tienda vía `ProductoObserver`);
+a un producto existente no se le toca: eso es un conteo. Categorías nuevas se crean.
+
 Mermas (`App\Services\MermaService`, Inventario → Mermas): no tienen tablas propias. Cada merma es
 un movimiento SALIDA con origen `merma`, su `motivo` (`App\Enums\MotivoMerma`) y su costo. Anular
 registra una ENTRADA con `revierte_movimiento_id` apuntando a la original (índice único: no se

@@ -43,6 +43,7 @@ class RolesEmpresaService
                 // diferencia de Cajero, que un Administrador crea aparte solo con Caja).
                 'pos.acceder',
                 'facturacion.acceder',
+                'caja.movimientos',
                 'ventas.ver',
                 'ventas.aplicar_descuento',
                 'ventas.imprimir',

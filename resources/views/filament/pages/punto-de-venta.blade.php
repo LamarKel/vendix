@@ -150,6 +150,7 @@
           <span><kbd>F7</kbd> Comprobante</span>
           <span><kbd>F12</kbd> Cobrar</span>
         </span>
+        {{ $this->movimientoCajaAction }}
       </div>
 
       <div class="pos-grid">

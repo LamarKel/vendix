@@ -137,6 +137,17 @@ base, lista activa y de la misma empresa) → precio de la presentación → pre
 - Sin sesión, las rutas con `auth` redirigen al login del panel (`redirectGuestsTo` en
   `bootstrap/app.php`); la app no tiene ruta `login`.
 
+### Caja: entradas/salidas y cierre
+
+`ArqueoCajaService::resumen()` es el único cálculo de totales del turno (cierre, PDF Z/X y tope de
+salidas). Efectivo esperado = fondo + cobrado en efectivo − vuelto − devoluciones en efectivo +
+entradas − salidas. `registrarMovimiento()` (tabla `movimientos_caja`, motivos en
+`App\Enums\MotivoMovimientoCaja`): solo quien tiene la caja (o `arqueo.cerrar_ajeno`), caja abierta
+(bloquea el arqueo), una salida no deja la gaveta en negativo y sin `caja.autorizar_salida` exige el
+PIN de un supervisor (queda en `autorizado_por`). Acción `movimientoCaja` en los tres POS
+(`caja.movimientos`). Al cerrar se puede contar billete por billete (`DENOMINACIONES`, se guarda en
+`conteo_billetes`); el PDF del arqueo es el Z (cerrado) o el corte X (abierto).
+
 ### Cotizaciones
 
 Solo cotizan: VIGENTE → (FACTURADA | ANULADA); vencida = pasó el final de su día de vencimiento

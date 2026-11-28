@@ -180,6 +180,13 @@
 
     <span class="pt-espacio"></span>
 
+    @if ($turnoListo && auth()->user()?->can('caja.movimientos'))
+      <button type="button" class="pt-chip pt-ocultar-tablet" wire:click="mountAction('movimientoCaja')" title="Entrada o salida de efectivo">
+        <x-filament::icon icon="heroicon-o-banknotes" style="width:1.25rem;height:1.25rem" />
+        Efectivo
+      </button>
+    @endif
+
     <span class="pt-chip pt-ocultar-tablet">
       <x-filament::icon icon="heroicon-o-user" style="width:1.25rem;height:1.25rem" />
       {{ auth()->user()->name }}
@@ -614,4 +621,5 @@
       </div>
     </div>
   @endif
+  <x-filament-actions::modals />
 </div>

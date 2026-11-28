@@ -15,7 +15,7 @@ class ArqueoCaja extends Model
         'empresa_id', 'caja_id', 'user_id', 'fondo_inicial', 'abierto_en', 'cerrado_en', 'estado',
         'total_ventas_efectivo', 'total_ventas_tarjeta', 'total_ventas_transferencia',
         'efectivo_esperado', 'efectivo_contado', 'diferencia', 'notas',
-        'total_devoluciones_efectivo',
+        'total_devoluciones_efectivo', 'total_entradas_efectivo', 'total_salidas_efectivo', 'conteo_billetes',
     ];
 
     protected $casts = [
@@ -30,6 +30,9 @@ class ArqueoCaja extends Model
         'efectivo_contado' => 'decimal:2',
         'diferencia' => 'decimal:2',
         'total_devoluciones_efectivo' => 'decimal:2',
+        'total_entradas_efectivo' => 'decimal:2',
+        'total_salidas_efectivo' => 'decimal:2',
+        'conteo_billetes' => 'array',
     ];
 
     public function empresa(): BelongsTo
@@ -50,6 +53,11 @@ class ArqueoCaja extends Model
     public function ventas(): HasMany
     {
         return $this->hasMany(Venta::class, 'arqueo_caja_id');
+    }
+
+    public function movimientos(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(MovimientoCaja::class, 'arqueo_caja_id');
     }
 
     public function estaAbierto(): bool

@@ -1,179 +1,131 @@
+@php
+    extract(\App\Support\EstiloPdf::para($empresa));
+    $abierto = $arqueo->estaAbierto();
+    $dif = (float) ($arqueo->diferencia ?? 0);
+    $m = fn ($v) => number_format((float) $v, 2);
+@endphp
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>Arqueo de caja #{{ $arqueo->id }}</title>
+    <title>Cierre de caja #{{ $arqueo->id }}</title>
+    @include('pdf._estilos')
     <style>
-        @page { margin: 24px 32px; }
-        body { font-family: 'Helvetica', sans-serif; font-size: 12px; color: #111827; }
-        table { width: 100%; border-collapse: collapse; }
-        .header-table { margin-bottom: 16px; }
-        .header-table td { vertical-align: top; }
-        .logo { max-width: 90px; max-height: 90px; }
-        .empresa-nombre { font-size: 16px; font-weight: bold; margin: 0 0 2px; }
-        .empresa-datos { font-size: 11px; color: #374151; margin: 0; }
-        .arqueo-box {
-            border: 1px solid #d1d5db;
-            border-radius: 4px;
-            padding: 8px 12px;
-            text-align: right;
-        }
-        .arqueo-box .tipo { font-weight: bold; font-size: 13px; margin: 0 0 4px; }
-        .arqueo-box .numero { font-size: 13px; font-weight: bold; color: #1d4ed8; margin: 0 0 4px; }
-        .arqueo-box p { margin: 0; }
-        .cajero-box { margin-bottom: 16px; }
-        .cajero-box p { margin: 0 0 2px; }
-        .resumen { margin-top: 8px; }
-        .resumen th {
-            background-color: #f3f4f6;
-            text-align: left;
-            padding: 6px 8px;
-            font-size: 11px;
-            border-bottom: 1px solid #d1d5db;
-        }
-        .resumen td {
-            padding: 6px 8px;
-            border-bottom: 1px solid #e5e7eb;
-            font-size: 11px;
-        }
-        .text-right { text-align: right; }
-        .totales { margin-top: 12px; width: 280px; float: right; }
-        .totales td { padding: 3px 8px; font-size: 11px; }
-        .totales .diferencia td {
-            border-top: 1px solid #111827;
-            font-weight: bold;
-            font-size: 13px;
-        }
-        .diferencia-negativa { color: #dc2626; }
-        .diferencia-positiva { color: #16a34a; }
-        .clear { clear: both; }
-        .lineas { margin-top: 30px; }
-        .lineas th {
-            background-color: #f3f4f6;
-            text-align: left;
-            padding: 6px 8px;
-            font-size: 11px;
-            border-bottom: 1px solid #d1d5db;
-        }
-        .lineas td {
-            padding: 6px 8px;
-            border-bottom: 1px solid #e5e7eb;
-            font-size: 11px;
-        }
+        .cuadro td { padding: 4px 8px; font-size: 9.5px; border-bottom: 1px solid #F1F3F5; }
+        .cuadro .sub td { font-weight: bold; border-top: 1px solid #D1D5DB; }
+        .resultado { margin-top: 10px; padding: 10px 12px; font-size: 12px; font-weight: bold; text-align: center; }
+        .ok { background: {{ $cpSuave }}; border: 1px solid {{ $cpBorde }}; color: {{ $cs }}; }
+        .falta { background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; }
+        .sobra { background: #FFFBEB; border: 1px solid #FCD34D; color: #92400E; }
+        .firma { margin-top: 40px; }
+        .firma td { text-align: center; font-size: 8.5px; color: #4B5563; padding: 0 20px; }
+        .firma .linea { border-top: 1px solid #9CA3AF; padding-top: 4px; }
     </style>
 </head>
 <body>
-    <table class="header-table">
-        <tr>
-            <td style="width: 100px;">
-                @if ($empresa->logo)
-                    @php $rutaLogo = \Illuminate\Support\Facades\Storage::disk('public')->path($empresa->logo); @endphp
-                    @if (is_file($rutaLogo))
-                        <img src="{{ $rutaLogo }}" class="logo" alt="Logo">
-                    @endif
-                @endif
-            </td>
-            <td>
-                <p class="empresa-nombre">{{ $empresa->nombre_comercial ?: $empresa->razon_social }}</p>
-                @if ($empresa->nombre_comercial && $empresa->nombre_comercial !== $empresa->razon_social)
-                    <p class="empresa-datos">{{ $empresa->razon_social }}</p>
-                @endif
-                <p class="empresa-datos">RNC: {{ $empresa->rnc }}</p>
-                @if ($empresa->direccion)
-                    <p class="empresa-datos">{{ $empresa->direccion }}</p>
-                @endif
-            </td>
-            <td style="width: 200px;">
-                <div class="arqueo-box">
-                    <p class="tipo">Arqueo de Caja</p>
-                    <p class="numero">#{{ $arqueo->id }}</p>
-                    <p>Abierto: {{ $arqueo->abierto_en->format('d/m/Y H:i') }}</p>
-                    @if ($arqueo->cerrado_en)
-                        <p>Cerrado: {{ $arqueo->cerrado_en->format('d/m/Y H:i') }}</p>
-                    @endif
-                </div>
-            </td>
-        </tr>
-    </table>
-
-    <div class="cajero-box">
-        <p><strong>Cajero:</strong> {{ $arqueo->user->name }}</p>
-        @if ($arqueo->notas)
-            <p><strong>Notas:</strong> {{ $arqueo->notas }}</p>
-        @endif
+    <div class="pie">
+        <table><tr>
+            <td>{{ $nombreEmpresaPdf }} · Cierre de caja #{{ $arqueo->id }}</td>
+            <td style="text-align: right;">Impreso {{ now()->format('d/m/Y h:i A') }} · Vendix</td>
+        </tr></table>
     </div>
 
-    <table class="resumen">
-        <thead>
-            <tr>
-                <th>Concepto</th>
-                <th class="text-right">Monto</th>
-            </tr>
-        </thead>
-        <tbody>
-            <tr>
-                <td>Fondo inicial</td>
-                <td class="text-right">RD$ {{ number_format((float) $arqueo->fondo_inicial, 2) }}</td>
-            </tr>
-            <tr>
-                <td>Ventas en efectivo</td>
-                <td class="text-right">RD$ {{ number_format((float) $arqueo->total_ventas_efectivo, 2) }}</td>
-            </tr>
-            <tr>
-                <td>Ventas con tarjeta</td>
-                <td class="text-right">RD$ {{ number_format((float) $arqueo->total_ventas_tarjeta, 2) }}</td>
-            </tr>
-            <tr>
-                <td>Ventas por transferencia</td>
-                <td class="text-right">RD$ {{ number_format((float) $arqueo->total_ventas_transferencia, 2) }}</td>
-            </tr>
-            @if ((float) $arqueo->total_devoluciones_efectivo > 0)
-                <tr>
-                    <td>Devoluciones en efectivo</td>
-                    <td class="text-right">− RD$ {{ number_format((float) $arqueo->total_devoluciones_efectivo, 2) }}</td>
-                </tr>
-            @endif
-        </tbody>
-    </table>
+    @include('pdf._encabezado', [
+        'titulo' => $abierto ? 'CORTE DE CAJA (X)' : 'CIERRE DE CAJA (Z)',
+        'numero' => 'Turno #'.$arqueo->id,
+        'datos' => [
+            'Caja' => $arqueo->caja?->nombre,
+            'Cajero(a)' => $arqueo->user?->name,
+            'Abierto' => $arqueo->abierto_en?->format('d/m/Y h:i A'),
+            'Cerrado' => $arqueo->cerrado_en?->format('d/m/Y h:i A') ?? 'Sigue abierto',
+        ],
+    ])
 
-    <table class="totales">
+    <table class="bloque">
         <tr>
-            <td>Efectivo esperado</td>
-            <td class="text-right">RD$ {{ number_format((float) $arqueo->efectivo_esperado, 2) }}</td>
-        </tr>
-        <tr>
-            <td>Efectivo contado</td>
-            <td class="text-right">RD$ {{ number_format((float) $arqueo->efectivo_contado, 2) }}</td>
-        </tr>
-        <tr class="diferencia">
-            <td>Diferencia</td>
-            <td class="text-right {{ bccomp((string) $arqueo->diferencia, '0', 2) < 0 ? 'diferencia-negativa' : 'diferencia-positiva' }}">
-                RD$ {{ number_format((float) $arqueo->diferencia, 2) }}
+            <td style="width: 50%; padding-right: 8px;">
+                <p class="etiqueta">Ventas del turno</p>
+                <table class="cuadro caja">
+                    <tr><td>Ventas de contado ({{ $r['cantidad_ventas'] }})</td><td class="num">{{ $m($r['total_contado']) }}</td></tr>
+                    <tr><td>&nbsp;&nbsp;Efectivo</td><td class="num">{{ $m($r['ventas_efectivo']) }}</td></tr>
+                    <tr><td>&nbsp;&nbsp;Tarjeta</td><td class="num">{{ $m($r['ventas_tarjeta']) }}</td></tr>
+                    <tr><td>&nbsp;&nbsp;Transferencia</td><td class="num">{{ $m($r['ventas_transferencia']) }}</td></tr>
+                    <tr><td>Ventas a crédito ({{ $r['cantidad_credito'] }})</td><td class="num">{{ $m($r['ventas_credito']) }}</td></tr>
+                    <tr><td>Ventas anuladas</td><td class="num">{{ $r['cantidad_anuladas'] }}</td></tr>
+                    <tr class="sub"><td>Total vendido</td><td class="num">{{ $m(bcadd((string) $r['total_contado'], (string) $r['ventas_credito'], 2)) }}</td></tr>
+                </table>
+            </td>
+            <td style="width: 50%; padding-left: 8px;">
+                <p class="etiqueta">Efectivo en la gaveta</p>
+                <table class="cuadro caja">
+                    <tr><td>Fondo inicial</td><td class="num">{{ $m($arqueo->fondo_inicial) }}</td></tr>
+                    <tr><td>+ Cobrado en efectivo</td><td class="num">{{ $m($r['ventas_efectivo']) }}</td></tr>
+                    <tr><td>- Vuelto entregado</td><td class="num">{{ $m($r['vuelto']) }}</td></tr>
+                    @if ((float) $r['devoluciones_efectivo'] > 0)
+                        <tr><td>- Devoluciones en efectivo</td><td class="num">{{ $m($r['devoluciones_efectivo']) }}</td></tr>
+                    @endif
+                    <tr><td>+ Entradas</td><td class="num">{{ $m($r['entradas']) }}</td></tr>
+                    <tr><td>- Salidas</td><td class="num">{{ $m($r['salidas']) }}</td></tr>
+                    <tr class="sub"><td>Debe haber</td><td class="num">{{ $m($r['efectivo_esperado']) }}</td></tr>
+                    @unless ($abierto)
+                        <tr class="sub"><td>Contado</td><td class="num">{{ $m($arqueo->efectivo_contado) }}</td></tr>
+                    @endunless
+                </table>
             </td>
         </tr>
     </table>
 
-    <div class="clear"></div>
+    @unless ($abierto)
+        <div class="resultado {{ $dif == 0.0 ? 'ok' : ($dif < 0 ? 'falta' : 'sobra') }}">
+            @if ($dif == 0.0)
+                CUADRÓ EXACTO
+            @elseif ($dif < 0)
+                FALTAN RD$ {{ $m(abs($dif)) }}
+            @else
+                SOBRAN RD$ {{ $m($dif) }}
+            @endif
+        </div>
+    @endunless
 
-    <table class="lineas">
-        <thead>
-            <tr>
-                <th>NCF</th>
-                <th>Cliente</th>
-                <th>Forma de pago</th>
-                <th class="text-right">Total</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach ($arqueo->ventas as $venta)
-                <tr>
-                    <td>{{ $venta->ncf ?? '—' }}</td>
-                    <td>{{ $venta->nombreCliente() }}</td>
-                    <td>{{ $venta->forma_pago->etiqueta() }}</td>
-                    <td class="text-right">RD$ {{ number_format((float) $venta->total, 2) }}</td>
-                </tr>
-            @endforeach
-        </tbody>
+    @if ($arqueo->movimientos->isNotEmpty())
+        <p class="etiqueta" style="margin-top: 14px;">Entradas y salidas de efectivo</p>
+        <table class="lineas" style="margin-top: 0;">
+            <thead><tr><th>Hora</th><th>Tipo</th><th>Motivo / concepto</th><th>Autorizó</th><th class="num">Monto</th></tr></thead>
+            <tbody>
+                @foreach ($arqueo->movimientos as $mov)
+                    <tr class="{{ $loop->even ? 'alt' : '' }}">
+                        <td>{{ $mov->created_at->format('h:i A') }}</td>
+                        <td>{{ $mov->esSalida() ? 'Salida' : 'Entrada' }}</td>
+                        <td>{{ $mov->motivo->etiqueta() }} — {{ $mov->concepto }}</td>
+                        <td>{{ $mov->autorizador?->name ?? '—' }}</td>
+                        <td class="num">{{ $mov->esSalida() ? '-' : '' }}{{ $m($mov->monto) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if (! $abierto && $arqueo->conteo_billetes)
+        <p class="etiqueta" style="margin-top: 14px;">Conteo de billetes y monedas</p>
+        <table class="lineas" style="margin-top: 0; width: 60%;">
+            <thead><tr><th>Denominación</th><th class="num">Cantidad</th><th class="num">Subtotal</th></tr></thead>
+            <tbody>
+                @foreach ($arqueo->conteo_billetes as $denominacion => $cantidad)
+                    <tr><td>RD$ {{ number_format((int) $denominacion) }}</td><td class="num">{{ $cantidad }}</td><td class="num">{{ $m((int) $denominacion * (int) $cantidad) }}</td></tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if ($arqueo->notas)
+        <p class="nota"><b>Notas:</b> {{ $arqueo->notas }}</p>
+    @endif
+
+    <table class="firma">
+        <tr>
+            <td><div class="linea">{{ $arqueo->user?->name }}<br>Cajero(a)</div></td>
+            <td><div class="linea">&nbsp;<br>Supervisor</div></td>
+        </tr>
     </table>
 </body>
 </html>

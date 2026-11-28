@@ -79,7 +79,14 @@ class ArqueoCajaService
      * 'arqueo.cerrar_ajeno' (Administrador), para que un supervisor pueda cerrar la caja de un
      * cajero que ya se fue o se le olvidó.
      */
-    public function cerrar(ArqueoCaja $arqueo, string $efectivoContado, ?string $notas, int $userId, bool $puedeCerrarAjena = false): ArqueoCaja
+    /** Billetes y monedas dominicanos para el conteo del cierre. */
+    public const DENOMINACIONES = [2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1];
+
+    /**
+     * @param  array<int|string, int|string|null>|null  $conteoBilletes  denominación => cantidad. Si
+     *   viene, el efectivo contado es la suma del conteo (se ignora $efectivoContado).
+     */
+    public function cerrar(ArqueoCaja $arqueo, string $efectivoContado, ?string $notas, int $userId, bool $puedeCerrarAjena = false, ?array $conteoBilletes = null): ArqueoCaja
     {
         if ($arqueo->estaCerrado()) {
             throw new RuntimeException('Este arqueo ya fue cerrado.');
@@ -89,87 +96,194 @@ class ArqueoCajaService
             throw new RuntimeException('Solo quien abrió la caja puede cerrarla.');
         }
 
-        return DB::transaction(function () use ($arqueo, $efectivoContado, $notas) {
-            // Calcula los totales REALES por método de pago, usando las columnas de desglose
-            // (monto_efectivo, monto_tarjeta, monto_transferencia) cuando existen (pago MIXTO),
-            // y cayendo al total de la venta cuando forma_pago es pura (EFECTIVO/TARJETA/TRANSFERENCIA).
-            // Esto reemplaza el GROUP BY forma_pago anterior, que no podía descomponer pagos MIXTOS.
-            $baseVentas = $arqueo->ventas()
-                ->where('estado', '!=', EstadoVenta::ANULADA)
-                // Ventas a crédito no representan efectivo/tarjeta recibido hoy: se cobran
-                // después vía CuentaPorCobrarService, no deben inflar el efectivo esperado.
-                ->where('tipo_pago', TipoPago::CONTADO)
-                // Las notas (devoluciones de hoy) no son ventas: se restan aparte, abajo.
-                ->whereNull('venta_modificada_id');
+        $conteo = null;
+        if ($conteoBilletes !== null) {
+            $conteo = [];
+            $suma = '0';
+            foreach (self::DENOMINACIONES as $denominacion) {
+                $cantidad = (int) ($conteoBilletes[$denominacion] ?? $conteoBilletes[(string) $denominacion] ?? 0);
+                if ($cantidad < 0 || $cantidad > 100000) {
+                    throw new RuntimeException("Cantidad inválida de billetes de {$denominacion}.");
+                }
+                if ($cantidad > 0) {
+                    $conteo[(string) $denominacion] = $cantidad;
+                    $suma = bcadd($suma, bcmul((string) $denominacion, (string) $cantidad, 2), 2);
+                }
+            }
+            $efectivoContado = $suma;
+        }
 
-            $sumas = $baseVentas->selectRaw(<<<'SQL'
-                COALESCE(SUM(
-                    CASE
-                        WHEN forma_pago = 'mixto' THEN COALESCE(monto_efectivo, 0)
-                        WHEN forma_pago = 'efectivo' THEN COALESCE(monto_efectivo, total)
-                        ELSE 0
-                    END
-                ), 0) as sum_efectivo,
-                COALESCE(SUM(
-                    CASE
-                        WHEN forma_pago = 'mixto' THEN COALESCE(monto_tarjeta, 0)
-                        WHEN forma_pago = 'tarjeta' THEN COALESCE(monto_tarjeta, total)
-                        ELSE 0
-                    END
-                ), 0) as sum_tarjeta,
-                COALESCE(SUM(
-                    CASE
-                        WHEN forma_pago = 'transferencia' THEN COALESCE(monto_transferencia, total)
-                        ELSE COALESCE(monto_transferencia, 0)
-                    END
-                ), 0) as sum_transferencia
-            SQL)->first();
+        return DB::transaction(function () use ($arqueo, $efectivoContado, $notas, $conteo) {
+            // Bloquea el turno: nadie registra un movimiento mientras se cierra.
+            ArqueoCaja::whereKey($arqueo->id)->lockForUpdate()->first();
 
-            $totalEfectivo = $this->aMoneda((string) ($sumas->sum_efectivo ?? '0'));
-            $totalTarjeta = $this->aMoneda((string) ($sumas->sum_tarjeta ?? '0'));
-            $totalTransferencia = $this->aMoneda((string) ($sumas->sum_transferencia ?? '0'));
-
-            // Devoluciones reembolsadas en efectivo desde esta caja: ese dinero salió del cajón.
-            $devolucionesEfectivo = $this->aMoneda((string) $arqueo->ventas()
-                ->where('estado', '!=', EstadoVenta::ANULADA)
-                ->whereNotNull('venta_modificada_id')
-                ->where('forma_reembolso', FormaReembolso::EFECTIVO)
-                ->sum('monto_reembolso'));
-
-            // Vuelto entregado a clientes: sale del cajón de efectivo.
-            $totalVuelto = $this->aMoneda((string) $arqueo->ventas()
-                ->where('estado', '!=', EstadoVenta::ANULADA)
-                ->whereNull('venta_modificada_id')
-                ->where('tipo_pago', TipoPago::CONTADO)
-                ->sum('vuelto'));
-
+            $r = $this->resumen($arqueo);
             $efectivoContadoNormalizado = $this->aMoneda($efectivoContado);
-            // Efectivo en caja = fondo + cobrado en efectivo − vuelto entregado − devoluciones.
-            $efectivoEsperado = bcsub(
-                bcsub(
-                    bcadd((string) $arqueo->fondo_inicial, $totalEfectivo, 2),
-                    $totalVuelto,
-                    2,
-                ),
-                $devolucionesEfectivo,
-                2,
-            );
-            $diferencia = bcsub($efectivoContadoNormalizado, $efectivoEsperado, 2);
 
             $arqueo->update([
-                'total_ventas_efectivo' => $totalEfectivo,
-                'total_ventas_tarjeta' => $totalTarjeta,
-                'total_ventas_transferencia' => $totalTransferencia,
-                'total_devoluciones_efectivo' => $devolucionesEfectivo,
-                'efectivo_esperado' => $efectivoEsperado,
+                'total_ventas_efectivo' => $r['ventas_efectivo'],
+                'total_ventas_tarjeta' => $r['ventas_tarjeta'],
+                'total_ventas_transferencia' => $r['ventas_transferencia'],
+                'total_devoluciones_efectivo' => $r['devoluciones_efectivo'],
+                'total_entradas_efectivo' => $r['entradas'],
+                'total_salidas_efectivo' => $r['salidas'],
+                'efectivo_esperado' => $r['efectivo_esperado'],
                 'efectivo_contado' => $efectivoContadoNormalizado,
-                'diferencia' => $diferencia,
+                'conteo_billetes' => $conteo,
+                'diferencia' => bcsub($efectivoContadoNormalizado, $r['efectivo_esperado'], 2),
                 'notas' => $notas,
                 'cerrado_en' => now(),
                 'estado' => EstadoArqueoCaja::CERRADO,
             ]);
 
             return $arqueo->refresh();
+        });
+    }
+
+    /**
+     * Totales del turno calculados de las ventas y movimientos (sirve con la caja abierta o
+     * cerrada). Efectivo esperado = fondo + cobrado en efectivo − vuelto − devoluciones en
+     * efectivo + entradas − salidas.
+     *
+     * @return array<string, string|int>
+     */
+    public function resumen(ArqueoCaja $arqueo): array
+    {
+        // Calcula los totales REALES por método de pago, usando las columnas de desglose
+        // (monto_efectivo, monto_tarjeta, monto_transferencia) cuando existen (pago MIXTO), y
+        // cayendo al total de la venta cuando forma_pago es pura. Las ventas a crédito no son
+        // dinero recibido hoy y las notas (devoluciones) se restan aparte.
+        $baseVentas = fn () => $arqueo->ventas()
+            ->where('estado', '!=', EstadoVenta::ANULADA)
+            ->where('tipo_pago', TipoPago::CONTADO)
+            ->whereNull('venta_modificada_id');
+
+        $sumas = $baseVentas()->selectRaw(<<<'SQL'
+            COUNT(*) as cantidad,
+            COALESCE(SUM(total), 0) as sum_total,
+            COALESCE(SUM(
+                CASE
+                    WHEN forma_pago = 'mixto' THEN COALESCE(monto_efectivo, 0)
+                    WHEN forma_pago = 'efectivo' THEN COALESCE(monto_efectivo, total)
+                    ELSE 0
+                END
+            ), 0) as sum_efectivo,
+            COALESCE(SUM(
+                CASE
+                    WHEN forma_pago = 'mixto' THEN COALESCE(monto_tarjeta, 0)
+                    WHEN forma_pago = 'tarjeta' THEN COALESCE(monto_tarjeta, total)
+                    ELSE 0
+                END
+            ), 0) as sum_tarjeta,
+            COALESCE(SUM(
+                CASE
+                    WHEN forma_pago = 'transferencia' THEN COALESCE(monto_transferencia, total)
+                    ELSE COALESCE(monto_transferencia, 0)
+                END
+            ), 0) as sum_transferencia,
+            COALESCE(SUM(vuelto), 0) as sum_vuelto
+        SQL)->first();
+
+        $credito = $arqueo->ventas()
+            ->where('estado', '!=', EstadoVenta::ANULADA)
+            ->where('tipo_pago', TipoPago::CREDITO)
+            ->whereNull('venta_modificada_id');
+
+        $devolucionesEfectivo = $this->aMoneda((string) $arqueo->ventas()
+            ->where('estado', '!=', EstadoVenta::ANULADA)
+            ->whereNotNull('venta_modificada_id')
+            ->where('forma_reembolso', FormaReembolso::EFECTIVO)
+            ->sum('monto_reembolso'));
+
+        $entradas = $this->aMoneda((string) $arqueo->movimientos()->where('tipo', 'entrada')->sum('monto'));
+        $salidas = $this->aMoneda((string) $arqueo->movimientos()->where('tipo', 'salida')->sum('monto'));
+
+        $ventasEfectivo = $this->aMoneda((string) ($sumas->sum_efectivo ?? '0'));
+        $vuelto = $this->aMoneda((string) ($sumas->sum_vuelto ?? '0'));
+
+        $esperado = (string) $arqueo->fondo_inicial;
+        foreach ([[$ventasEfectivo, 1], [$vuelto, -1], [$devolucionesEfectivo, -1], [$entradas, 1], [$salidas, -1]] as [$monto, $signo]) {
+            $esperado = $signo > 0 ? bcadd($esperado, $monto, 2) : bcsub($esperado, $monto, 2);
+        }
+
+        return [
+            'cantidad_ventas' => (int) ($sumas->cantidad ?? 0),
+            'total_contado' => $this->aMoneda((string) ($sumas->sum_total ?? '0')),
+            'ventas_efectivo' => $ventasEfectivo,
+            'ventas_tarjeta' => $this->aMoneda((string) ($sumas->sum_tarjeta ?? '0')),
+            'ventas_transferencia' => $this->aMoneda((string) ($sumas->sum_transferencia ?? '0')),
+            'vuelto' => $vuelto,
+            'cantidad_credito' => (clone $credito)->count(),
+            'ventas_credito' => $this->aMoneda((string) (clone $credito)->sum('total')),
+            'cantidad_anuladas' => $arqueo->ventas()->where('estado', EstadoVenta::ANULADA)->count(),
+            'devoluciones_efectivo' => $devolucionesEfectivo,
+            'entradas' => $entradas,
+            'salidas' => $salidas,
+            'efectivo_esperado' => $esperado,
+        ];
+    }
+
+    /**
+     * Entrada o salida de efectivo durante el turno. Una salida no puede dejar la gaveta en
+     * negativo y, si quien la registra no tiene caja.autorizar_salida, necesita el supervisor
+     * que la autorizó con su PIN (ver AutorizacionSupervisorService).
+     */
+    public function registrarMovimiento(ArqueoCaja $arqueo, Empresa $empresa, \App\Models\User $usuario, string $tipo, \App\Enums\MotivoMovimientoCaja $motivo, string $monto, string $concepto, ?\App\Models\User $autorizadoPor = null): \App\Models\MovimientoCaja
+    {
+        if ((int) $arqueo->empresa_id !== (int) $empresa->id) {
+            throw new RuntimeException('Ese turno de caja no pertenece a esta empresa.');
+        }
+
+        if (! in_array($tipo, ['entrada', 'salida'], true)) {
+            throw new RuntimeException('Tipo de movimiento inválido.');
+        }
+
+        if (! array_key_exists($motivo->value, \App\Enums\MotivoMovimientoCaja::opciones($tipo))) {
+            throw new RuntimeException('Ese motivo no aplica a una '.$tipo.'.');
+        }
+
+        $monto = $this->aMoneda($monto);
+        if (bccomp($monto, '0', 2) <= 0 || bccomp($monto, '9999999', 2) > 0) {
+            throw new RuntimeException('El monto debe ser mayor que cero.');
+        }
+
+        $concepto = trim($concepto);
+        if (mb_strlen($concepto) < 3) {
+            throw new RuntimeException('Escriba en qué se usó o de dónde vino el dinero.');
+        }
+
+        if ($arqueo->user_id !== $usuario->id && ! $usuario->can('arqueo.cerrar_ajeno')) {
+            throw new RuntimeException('Solo quien tiene la caja abierta puede registrar movimientos en ella.');
+        }
+
+        if ($tipo === 'salida' && ! $usuario->can('caja.autorizar_salida') && $autorizadoPor === null) {
+            throw new RuntimeException('Una salida de efectivo necesita el PIN de un supervisor.');
+        }
+
+        return DB::transaction(function () use ($arqueo, $empresa, $usuario, $tipo, $motivo, $monto, $concepto, $autorizadoPor) {
+            $bloqueado = ArqueoCaja::whereKey($arqueo->id)->lockForUpdate()->first();
+
+            if ($bloqueado === null || ! $bloqueado->estaAbierto()) {
+                throw new RuntimeException('La caja ya está cerrada.');
+            }
+
+            if ($tipo === 'salida') {
+                $disponible = $this->resumen($bloqueado)['efectivo_esperado'];
+                if (bccomp($monto, (string) $disponible, 2) > 0) {
+                    throw new RuntimeException('No hay tanto efectivo en la caja (debería haber RD$ '.number_format((float) $disponible, 2).').');
+                }
+            }
+
+            return \App\Models\MovimientoCaja::create([
+                'empresa_id' => $empresa->id,
+                'arqueo_caja_id' => $bloqueado->id,
+                'user_id' => $usuario->id,
+                'autorizado_por' => $tipo === 'salida' ? ($autorizadoPor?->id ?? $usuario->id) : null,
+                'tipo' => $tipo,
+                'motivo' => $motivo,
+                'monto' => $monto,
+                'concepto' => mb_substr($concepto, 0, 255),
+            ]);
         });
     }
 

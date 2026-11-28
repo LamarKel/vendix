@@ -22,6 +22,7 @@
         </div>
       </div>
     @else
+      <div class="flex justify-end" style="margin-bottom:.5rem">{{ $this->movimientoCajaAction }}</div>
       <div class="pos-grid">
       <div class="pos-main">
         {{-- Pedidos en espera: los que manda el vendedor de piso o una cotización aprobada --}}

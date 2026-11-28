@@ -238,7 +238,9 @@ Flujo: `VentaService` → `VentaObserver` → `EnviarEcfJob` (cola `ecf`) →
 ## Datos demo (seeders)
 
 `DatabaseSeeder` = `FilamentAdminSeeder` + `RolePermissionSeeder` + `VeterinariaDemoSeeder` +
-`VerduleriaDemoSeeder`. Cada vertical crea TRES empresas (slugs
+`VerduleriaDemoSeeder` + `FerreteriaDemoSeeder` (demo de ventas: una sola empresa tipo B
+`demo-ferreteria` con 14 días de historial, caja abierta con movimientos, cotización vigente y pedido
+en espera; admin PIN 1234). Cada vertical crea TRES empresas (slugs
 `demo-{vertical}-informal|tipo-b|ecf`) con la base común `Database\Seeders\Concerns\SiembraEmpresaDemo`:
 informal (sin ITBIS, solo sin comprobante), tipo B (ITBIS incluido, B01/B02/B04) y e-CF (ITBIS
 aparte, E31–E34, sin "sin comprobante"). Son idempotentes y abortan en producción.

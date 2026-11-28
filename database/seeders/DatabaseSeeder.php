@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             RolePermissionSeeder::class,
             VeterinariaDemoSeeder::class,
             VerduleriaDemoSeeder::class,
+            FerreteriaDemoSeeder::class,
         ]);
     }
 }

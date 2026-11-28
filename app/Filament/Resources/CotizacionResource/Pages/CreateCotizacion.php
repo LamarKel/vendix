@@ -41,12 +41,13 @@ class CreateCotizacion extends CreateRecord
                     'dias_vigencia' => $data['dias_vigencia'] ?? 15,
                     'condiciones_pago' => $data['condiciones_pago'] ?? null,
                     'notas' => $data['notas'] ?? null,
+                    'descuento_id' => $data['descuento_id'] ?? null,
                     'lineas' => $data['lineas'] ?? [],
                 ],
                 auth()->id(),
                 Filament::getTenant(),
             );
-        } catch (RuntimeException $e) {
+        } catch (\Throwable $e) {
             Notification::make()->title(MensajeError::para($e))->danger()->send();
 
             throw new Halt;

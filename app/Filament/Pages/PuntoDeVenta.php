@@ -12,6 +12,7 @@ use App\Enums\OrigenVenta;
 use App\Enums\TipoComprobante;
 use App\Enums\TipoPago;
 use App\Enums\TipoVenta;
+use Illuminate\Support\Facades\DB;
 use App\Exceptions\VentaInvalidaException;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Models\ArqueoCaja;
@@ -124,6 +125,18 @@ class PuntoDeVenta extends Page
 
     /** Texto informativo del pedido cargado ("P-0015 — Juan Pérez"). */
     public string $pedidoEtiqueta = '';
+
+    /**
+     * Cotización halada en caja. #[Locked]: define precios y descuento (preciosDeCotizacion()),
+     * así que solo la fija cargarCotizacion().
+     */
+    #[\Livewire\Attributes\Locked]
+    public ?int $cotizacionId = null;
+
+    #[\Livewire\Attributes\Locked]
+    public string $cotizacionEtiqueta = '';
+
+    public string $busquedaCotizacion = '';
 
     public string $busquedaPedido = '';
 
@@ -675,6 +688,8 @@ class PuntoDeVenta extends Page
         $this->carrito = [];
         $this->pedidoId = null;
         $this->pedidoEtiqueta = '';
+        $this->cotizacionId = null;
+        $this->cotizacionEtiqueta = '';
         $this->descuentoAutorizadoPor = null;
         $this->descuentoAutorizadoNombre = '';
         $this->descuentoAutorizadoPor = null;
@@ -867,11 +882,13 @@ class PuntoDeVenta extends Page
 
     /** @return Collection<int, Descuento> */
     /** Cualquier cajero elige de la tabla maestra; aplicar requiere el PIN de un supervisor. */
+    /** Los marcados para caja, más el que ya está elegido (p. ej. el de una cotización halada). */
     public function descuentosDisponibles(): Collection
     {
         return Descuento::query()
             ->where('empresa_id', $this->empresaId())
             ->where('activo', true)
+            ->where(fn ($q) => $q->where('en_pos', true)->when(filled($this->descuentoId), fn ($w) => $w->orWhere('id', (int) $this->descuentoId)))
             ->orderBy('nombre')
             ->get();
     }
@@ -1026,6 +1043,26 @@ class PuntoDeVenta extends Page
                 ...$this->datosAdicionalesVenta(),
             ], $this->empresa());
 
+            // Cotización halada: se bloquea, se comprueba que siga vigente y se marca facturada en
+            // la misma transacción que la venta (dos cajas no la cobran dos veces).
+            if ($this->cotizacionId !== null) {
+                $cotizacionId = $this->cotizacionId;
+                $empresaId = $this->empresaId();
+                $registrarSolo = $registrar;
+                $registrar = fn (): Venta => DB::transaction(function () use ($registrarSolo, $cotizacionId, $empresaId) {
+                    $cotizacion = \App\Models\Cotizacion::where('empresa_id', $empresaId)->lockForUpdate()->find($cotizacionId);
+
+                    if ($cotizacion === null || ! $cotizacion->sePuedeCobrar()) {
+                        throw new \RuntimeException('La cotización ya no está vigente (vencida, anulada o ya facturada). Vuelve a cotizar.');
+                    }
+
+                    $venta = $registrarSolo();
+                    $cotizacion->update(['estado' => \App\Enums\EstadoCotizacion::FACTURADA, 'venta_id' => $venta->id]);
+
+                    return $venta;
+                });
+            }
+
             // Pedido a caja: se bloquea y se marca cobrado en la MISMA transacción que la venta,
             // así dos cajeros no pueden cobrar el mismo pedido.
             $venta = $this->pedidoId !== null
@@ -1095,6 +1132,8 @@ class PuntoDeVenta extends Page
         $this->carrito = [];
         $this->pedidoId = null;
         $this->pedidoEtiqueta = '';
+        $this->cotizacionId = null;
+        $this->cotizacionEtiqueta = '';
         $this->descuentoAutorizadoPor = null;
         $this->descuentoAutorizadoNombre = '';
         $this->descuentoId = '';
@@ -1414,35 +1453,28 @@ class PuntoDeVenta extends Page
     }
 
     /**
-     * Precios negociados del pedido cargado cuando viene de una cotización APROBADA y vigente
-     * (hasta el final de su día de vencimiento), por "producto_id|presentacion_id". Vacío en
-     * cualquier otro caso: entonces vale el precio normal.
+     * Precios de la cotización halada mientras siga vigente, por "producto_id|" (las cotizaciones
+     * no usan presentaciones). Vacío en cualquier otro caso: entonces vale el precio normal.
      *
      * @return array<string, string>
      */
     protected function preciosDeCotizacion(): array
     {
-        if ($this->pedidoId === null) {
+        if ($this->cotizacionId === null) {
             return [];
         }
 
-        $pedido = \App\Models\PedidoVenta::query()
+        $cotizacion = \App\Models\Cotizacion::query()
             ->where('empresa_id', $this->empresaId())
-            ->whereNotNull('cotizacion_id')
-            ->with(['detalles', 'cotizacion'])
-            ->find($this->pedidoId);
+            ->with('detalles')
+            ->find($this->cotizacionId);
 
-        $cotizacion = $pedido?->cotizacion;
-
-        if ($cotizacion === null
-            || $cotizacion->empresa_id !== $this->empresaId()
-            || $cotizacion->estado !== \App\Enums\EstadoCotizacion::APROBADA
-            || $cotizacion->fecha_vencimiento?->endOfDay()->isPast()) {
+        if ($cotizacion === null || ! $cotizacion->sePuedeCobrar()) {
             return [];
         }
 
-        return $pedido->detalles
-            ->mapWithKeys(fn ($d) => [$d->producto_id.'|'.($d->presentacion_id ?? '') => (string) $d->precio_estimado])
+        return $cotizacion->detalles
+            ->mapWithKeys(fn ($d) => [$d->producto_id.'|' => (string) $d->precio_unitario])
             ->all();
     }
 
@@ -1605,6 +1637,8 @@ class PuntoDeVenta extends Page
         }
 
         $this->carrito = [];
+        $this->cotizacionId = null;
+        $this->cotizacionEtiqueta = '';
 
         foreach ($pedido->detalles as $detalle) {
             $producto = $detalle->producto;
@@ -1649,6 +1683,109 @@ class PuntoDeVenta extends Page
     }
 
     /** Suelta el pedido cargado sin cobrarlo: vuelve a quedar pendiente para otra caja. */
+    /** Cotizaciones abiertas que coinciden con lo escrito (número o nombre del cliente). */
+    public function cotizacionesBuscadas(): \Illuminate\Support\Collection
+    {
+        $texto = trim($this->busquedaCotizacion);
+
+        if ($texto === '') {
+            return collect();
+        }
+
+        $numero = preg_replace('/\D/', '', $texto);
+        $like = '%'.addcslashes($texto, '%_\\').'%';
+
+        return \App\Models\Cotizacion::query()
+            ->where('empresa_id', $this->empresaId())
+            ->whereIn('estado', collect(\App\Enums\EstadoCotizacion::cases())->filter->abierta()->map->value->all())
+            ->whereNull('venta_id')
+            ->where(function ($q) use ($like, $numero) {
+                $q->where('numero', 'ilike', $like)
+                    ->orWhereHas('cliente', fn ($c) => $c->where('nombre', 'ilike', $like));
+                if ($numero !== '') {
+                    $q->orWhere('numero', 'ilike', '%'.$numero);
+                }
+            })
+            ->with('cliente')
+            ->orderByDesc('id')
+            ->limit(8)
+            ->get();
+    }
+
+    /**
+     * Hala una cotización: carga sus productos, cantidades, precios, cliente y descuento general
+     * (autorizado al cotizar, sin PIN). Vencida no se carga: hay que volver a cotizar.
+     */
+    public function cargarCotizacion(int $cotizacionId): void
+    {
+        $cotizacion = \App\Models\Cotizacion::query()
+            ->where('empresa_id', $this->empresaId())
+            ->with(['detalles.producto', 'cliente', 'descuentoGeneral'])
+            ->find($cotizacionId);
+
+        if ($cotizacion === null || ! $cotizacion->estado->abierta() || $cotizacion->venta_id !== null) {
+            Notification::make()->title('Esa cotización ya fue facturada o anulada.')->warning()->send();
+
+            return;
+        }
+
+        if ($cotizacion->vencida()) {
+            Notification::make()
+                ->title("Cotización {$cotizacion->numero} vencida")
+                ->body('Venció el '.$cotizacion->fecha_vencimiento->format('d/m/Y').'. Hay que volver a cotizar: los precios o el descuento pueden haber cambiado.')
+                ->danger()
+                ->persistent()
+                ->send();
+
+            return;
+        }
+
+        $this->limpiarCarrito();
+
+        foreach ($cotizacion->detalles as $detalle) {
+            $producto = $detalle->producto;
+
+            if ($producto === null || ! $producto->activo) {
+                continue;
+            }
+
+            $esPesado = $producto->tipo_venta === TipoVenta::PESADO;
+
+            $this->carrito[] = [
+                'producto_id' => $producto->id,
+                'presentacion_id' => null,
+                'codigo' => $producto->codigo,
+                'nombre' => $producto->nombre,
+                'precio_unitario' => (string) $detalle->precio_unitario,
+                'cantidad' => $esPesado ? (string) $detalle->cantidad : (string) (int) round((float) $detalle->cantidad),
+                'descuento' => '0.00',
+                'controla_stock' => $producto->controla_stock,
+                'factor' => '1',
+                'tipo_venta' => $esPesado ? TipoVenta::PESADO->value : TipoVenta::CONTABLE->value,
+                'unidad_base' => $producto->unidad_base,
+            ];
+        }
+
+        $this->cotizacionId = $cotizacion->id;
+        $this->cotizacionEtiqueta = $cotizacion->numero.($cotizacion->cliente ? " — {$cotizacion->cliente->nombre}" : '');
+        $this->clienteId = $cotizacion->cliente_id;
+        $this->busquedaCotizacion = '';
+
+        // Descuento general de la cotización: ya se eligió al cotizar (sin PIN, descuento marcado
+        // para cotizaciones). Queda como autorizado por quien preparó la cotización.
+        if ($cotizacion->descuentoGeneral !== null && $cotizacion->descuentoGeneral->activo) {
+            $this->descuentoId = (string) $cotizacion->descuento_id;
+            $this->descuentoAutorizadoPor = $cotizacion->user_id;
+            $this->descuentoAutorizadoNombre = "cotización {$cotizacion->numero}";
+        }
+
+        $this->recalcularTotales();
+
+        if (count($this->carrito) < $cotizacion->detalles->count()) {
+            Notification::make()->title('Algunos productos de la cotización ya no están activos y no se cargaron.')->warning()->send();
+        }
+    }
+
     public function soltarPedido(): void
     {
         $this->limpiarCarrito();

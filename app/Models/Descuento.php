@@ -14,11 +14,13 @@ class Descuento extends Model
     use HasFactory;
     use LogsActivity;
 
-    protected $fillable = ['empresa_id', 'nombre', 'porcentaje', 'activo'];
+    protected $fillable = ['empresa_id', 'nombre', 'porcentaje', 'en_pos', 'en_cotizaciones', 'activo'];
 
     protected $casts = [
         'porcentaje' => 'decimal:2',
         'activo' => 'boolean',
+        'en_pos' => 'boolean',
+        'en_cotizaciones' => 'boolean',
     ];
 
     public function scopeActivos(Builder $query): Builder

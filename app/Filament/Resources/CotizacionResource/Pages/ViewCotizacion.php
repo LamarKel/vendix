@@ -4,23 +4,16 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CotizacionResource\Pages;
 
-use App\Enums\EstadoCotizacion;
-use App\Enums\FormaPago;
-use App\Enums\TipoComprobante;
-use App\Enums\TipoPago;
 use App\Filament\Resources\CotizacionResource;
 use App\Models\Cotizacion;
 use App\Services\CotizacionService;
-use App\Services\SecuenciaNcfService;
 use App\Support\MensajeError;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Icons\Heroicon;
-use RuntimeException;
 use Throwable;
 
 class ViewCotizacion extends ViewRecord
@@ -31,197 +24,55 @@ class ViewCotizacion extends ViewRecord
     {
         $user = auth()->user();
 
+        // La cotización solo cotiza: se imprime y, si el cliente vuelve, la caja la hala por su
+        // número o el nombre del cliente (PuntoDeVenta::cargarCotizacion()).
         return [
+            Action::make('exportarPdf')
+                ->label('Imprimir / PDF')
+                ->icon(Heroicon::OutlinedPrinter)
+                ->visible(fn () => $user->can('cotizaciones.exportar'))
+                ->url(fn (Cotizacion $record) => route('cotizaciones.pdf', $record), shouldOpenInNewTab: true),
+
             EditAction::make()
-                ->visible(fn (Cotizacion $record) => $record->estado->puedeEditar() && $user->can('cotizaciones.editar')),
-
-            Action::make('enviar')
-                ->label('Marcar como Enviada')
-                ->icon(Heroicon::OutlinedPaperAirplane)
-                ->color('info')
-                ->visible(fn (Cotizacion $record) => $record->estado === EstadoCotizacion::BORRADOR)
-                ->action(function (Cotizacion $record) {
-                    $record->update(['estado' => EstadoCotizacion::ENVIADA]);
-                    Notification::make()->title('Cotización marcada como enviada.')->success()->send();
-                }),
-
-            Action::make('aprobar')
-                ->label('Aprobar')
-                ->icon(Heroicon::OutlinedCheckCircle)
-                ->color('success')
-                ->visible(fn (Cotizacion $record) => in_array($record->estado, [EstadoCotizacion::BORRADOR, EstadoCotizacion::ENVIADA]) && $user->can('cotizaciones.aprobar'))
-                ->action(function (Cotizacion $record) {
-                    $record->update([
-                        'estado' => EstadoCotizacion::APROBADA,
-                        'aprobado_por' => auth()->id(),
-                        'aprobado_en' => now(),
-                    ]);
-                    Notification::make()->title('Cotización aprobada.')->success()->send();
-                }),
-
-            Action::make('rechazar')
-                ->label('Rechazar')
-                ->icon(Heroicon::OutlinedXCircle)
-                ->color('danger')
-                ->visible(fn (Cotizacion $record) => in_array($record->estado, [EstadoCotizacion::BORRADOR, EstadoCotizacion::ENVIADA, EstadoCotizacion::APROBADA]))
-                ->requiresConfirmation()
-                ->modalHeading('¿Rechazar esta cotización?')
-                ->action(function (Cotizacion $record) {
-                    $record->update(['estado' => EstadoCotizacion::RECHAZADA]);
-                    Notification::make()->title('Cotización rechazada.')->warning()->send();
-                }),
-
-            // Flujo normal: la cotización aprobada va a caja como pedido en espera y la cajera la
-            // cobra en su turno (queda en su arqueo), al precio cotizado.
-            Action::make('enviarACaja')
-                ->label(fn (Cotizacion $record) => $this->pedidoEnCaja($record) ? 'En caja: '.$this->pedidoEnCaja($record)->etiquetaNumero() : 'Enviar a caja')
-                ->icon(Heroicon::OutlinedPaperAirplane)
-                ->color('success')
-                ->disabled(fn (Cotizacion $record) => $this->pedidoEnCaja($record) !== null)
-                ->visible(fn (Cotizacion $record) => $record->puedeConvertirse() && $user->can('cotizaciones.facturar'))
-                ->requiresConfirmation()
-                ->modalHeading('¿Enviar a caja?')
-                ->modalDescription(fn (Cotizacion $record) => 'Queda como pedido en espera a nombre de '.($record->cliente?->nombre ?? 'cliente general')
-                    .'. La caja lo cobra al precio cotizado (RD$ '.number_format((float) $record->total, 2).') mientras esté vigente.')
-                ->modalSubmitActionLabel('Enviar a caja')
-                ->action(function (Cotizacion $record) {
-                    try {
-                        $pedido = app(CotizacionService::class)->enviarACaja($record, Filament::getTenant(), auth()->user());
-                        Notification::make()
-                            ->title("Enviada a caja como pedido {$pedido->etiquetaNumero()}")
-                            ->body('La cajera la encuentra en PEDIDOS EN ESPERA por el nombre del cliente.')
-                            ->success()
-                            ->send();
-                    } catch (Throwable $e) {
-                        Notification::make()->title('No se pudo enviar a caja')->body(MensajeError::para($e))->danger()->send();
-                    }
-                }),
-
-            // Facturar directo (sin pasar por caja): solo para quien administra sucursales, p. ej.
-            // una factura a crédito hecha desde la oficina. No queda en ningún arqueo de caja.
-            Action::make('facturar')
-                ->label('Facturar directo')
-                ->icon(Heroicon::OutlinedShoppingCart)
                 ->color('gray')
-                ->visible(fn (Cotizacion $record) => $record->puedeConvertirse() && $user->can('cotizaciones.facturar') && $user->can('sucursales.administrar') && $this->pedidoEnCaja($record) === null)
-                ->form([
-                    Select::make('tipo_comprobante')
-                        ->label('Tipo de Comprobante')
-                        // Solo los que el POS ofrecería: con secuencia disponible y del régimen de
-                        // la empresa (físico o e-CF). Sin notas de crédito/débito.
-                        ->options(fn () => collect(app(SecuenciaNcfService::class)->tiposDisponibles(Filament::getTenant()))
-                            ->filter(fn (TipoComprobante $t) => $t->esDeVenta() && ! $t->esNotaCredito() && ! $t->esNotaDebito())
-                            ->mapWithKeys(fn (TipoComprobante $t) => [$t->value => "{$t->value} — {$t->etiqueta()}"])
-                            ->all())
-                        ->default(fn (Cotizacion $record) => $this->tipoSugerido($record))
-                        ->helperText(fn (Cotizacion $record) => $record->cliente?->documento
-                            ? null
-                            : 'La cotización no tiene cliente con RNC/cédula: solo aplica factura de consumo.')
-                        ->required(),
-
-                    Select::make('forma_pago')
-                        ->label('Forma de Pago')
-                        ->options(collect(FormaPago::cases())
-                            ->mapWithKeys(fn (FormaPago $f) => [$f->value => $f->etiqueta()])
-                            ->all())
-                        ->default(FormaPago::EFECTIVO->value)
-                        ->required(),
-
-                    Select::make('tipo_pago')
-                        ->label('Tipo de Pago')
-                        ->options(collect(TipoPago::cases())
-                            ->mapWithKeys(fn (TipoPago $t) => [$t->value => $t->etiqueta()])
-                            ->all())
-                        ->default(TipoPago::CONTADO->value)
-                        ->required(),
-                ])
-                ->action(function (Cotizacion $record, array $data) {
-                    try {
-                        $tipoComprobante = TipoComprobante::from($data['tipo_comprobante']);
-                        $formaPago = FormaPago::from($data['forma_pago']);
-                        $tipoPago = TipoPago::from((int) $data['tipo_pago']);
-
-                        $venta = app(CotizacionService::class)->convertirAVenta(
-                            $record,
-                            Filament::getTenant(),
-                            [
-                                'tipo_comprobante' => $tipoComprobante,
-                                'forma_pago' => $formaPago,
-                                'tipo_pago' => $tipoPago,
-                            ],
-                        );
-
-                        Notification::make()
-                            ->title("Factura {$venta->ncf} creada")
-                            ->body('RD$ '.number_format((float) $venta->total, 2))
-                            ->success()
-                            ->persistent()
-                            ->actions([
-                                Action::make('imprimirFactura')->label('Imprimir factura')->button()
-                                    ->url(route('ventas.pdf', $venta), shouldOpenInNewTab: true),
-                                Action::make('imprimirTicket')->label('Ticket')->link()
-                                    ->url(route('ventas.ticket', $venta), shouldOpenInNewTab: true),
-                            ])
-                            ->send();
-
-                        $this->refreshFormData(['estado', 'venta_id']);
-                    } catch (Throwable $e) {
-                        // Cualquier fallo (secuencia agotada, stock, cliente sin RNC...) sale como
-                        // aviso legible; los inesperados quedan en el log con referencia.
-                        Notification::make()->title('No se pudo facturar')->body(MensajeError::para($e))->danger()->persistent()->send();
-                    }
-                }),
+                ->visible(fn (Cotizacion $record) => $record->estado->puedeEditar() && ! $record->vencida() && $user->can('cotizaciones.editar')),
 
             Action::make('duplicar')
-                ->label('Duplicar')
-                ->icon(Heroicon::OutlinedDocumentDuplicate)
-                ->color('gray')
+                ->label(fn (Cotizacion $record) => $record->vencida() ? 'Volver a cotizar' : 'Duplicar')
+                ->icon(Heroicon::OutlinedArrowPath)
+                ->color(fn (Cotizacion $record) => $record->vencida() ? 'primary' : 'gray')
                 ->visible(fn () => $user->can('cotizaciones.crear'))
                 ->requiresConfirmation()
-                ->modalHeading('¿Duplicar esta cotización?')
-                ->modalDescription('Se creará una nueva cotización en borrador con los mismos productos y precios.')
+                ->modalHeading('¿Crear una cotización nueva con estos productos?')
+                ->modalDescription('Se copian los productos y cantidades con los precios de HOY y una vigencia nueva.')
                 ->action(function (Cotizacion $record) {
                     try {
                         $nueva = app(CotizacionService::class)->duplicar($record, Filament::getTenant());
-                        Notification::make()->title("Cotización {$nueva->numero} creada.")->success()->send();
-                    } catch (RuntimeException $e) {
+                        session()->put('cotizacion_recien_creada', $nueva->getKey());
+                        $this->redirect(CotizacionResource::getUrl('view', ['record' => $nueva]));
+                    } catch (Throwable $e) {
                         Notification::make()->title(MensajeError::para($e))->danger()->send();
                     }
                 }),
 
-            Action::make('exportarPdf')
-                ->label('PDF')
-                ->icon(Heroicon::OutlinedDocumentArrowDown)
-                ->color('gray')
-                ->visible(fn () => $user->can('cotizaciones.exportar'))
-                ->url(fn (Cotizacion $record) => route('cotizaciones.pdf', $record), shouldOpenInNewTab: true),
+            Action::make('anular')
+                ->label('Anular')
+                ->icon(Heroicon::OutlinedXCircle)
+                ->color('danger')
+                ->visible(fn (Cotizacion $record) => $record->estado->abierta() && $record->venta_id === null && $user->can('cotizaciones.editar'))
+                ->requiresConfirmation()
+                ->modalHeading('¿Anular esta cotización?')
+                ->modalDescription('Ya no se podrá cargar en caja.')
+                ->action(function (Cotizacion $record) {
+                    try {
+                        app(CotizacionService::class)->anular($record, Filament::getTenant());
+                        Notification::make()->title('Cotización anulada.')->success()->send();
+                        $this->refreshFormData(['estado']);
+                    } catch (Throwable $e) {
+                        Notification::make()->title(MensajeError::para($e))->danger()->send();
+                    }
+                }),
         ];
-    }
-
-    /** Pedido pendiente en caja que salió de esta cotización (si lo hay). */
-    private function pedidoEnCaja(Cotizacion $record): ?\App\Models\PedidoVenta
-    {
-        return once(fn () => \App\Models\PedidoVenta::where('empresa_id', $record->empresa_id)
-            ->where('cotizacion_id', $record->id)
-            ->where('estado', \App\Enums\EstadoPedidoVenta::PENDIENTE->value)
-            ->first());
-    }
-
-    /** B01/31 si el cliente tiene documento; si no, consumo (B02/32), según lo disponible. */
-    private function tipoSugerido(Cotizacion $record): ?string
-    {
-        $disponibles = collect(app(SecuenciaNcfService::class)->tiposDisponibles(Filament::getTenant()));
-        $preferidos = $record->cliente?->documento
-            ? [TipoComprobante::FACTURA_CREDITO_FISCAL, TipoComprobante::FACTURA_CREDITO_FISCAL_FISICA, TipoComprobante::FACTURA_CONSUMO, TipoComprobante::FACTURA_CONSUMO_FISICA]
-            : [TipoComprobante::FACTURA_CONSUMO, TipoComprobante::FACTURA_CONSUMO_FISICA];
-
-        foreach ($preferidos as $tipo) {
-            if ($disponibles->contains($tipo)) {
-                return $tipo->value;
-            }
-        }
-
-        return null;
     }
 
     public function mount(int|string $record): void

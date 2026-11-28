@@ -56,6 +56,15 @@ class DescuentoResource extends Resource
                 ->maxValue(100)
                 ->required(),
 
+            Toggle::make('en_pos')
+                ->label('Se puede usar en caja (con PIN de supervisor)')
+                ->default(true),
+
+            Toggle::make('en_cotizaciones')
+                ->label('Se puede usar en cotizaciones')
+                ->helperText('Lo elige el vendedor al cotizar, sin PIN; la caja lo respeta mientras la cotización esté vigente.')
+                ->default(false),
+
             Toggle::make('activo')
                 ->label('Activo')
                 ->helperText('Solo los descuentos activos aparecen para elegir en Caja/Facturación.')
@@ -76,6 +85,14 @@ class DescuentoResource extends Resource
                     ->label('Porcentaje')
                     ->suffix('%')
                     ->sortable(),
+
+                \Filament\Tables\Columns\IconColumn::make('en_pos')
+                    ->label('Caja')
+                    ->boolean(),
+
+                \Filament\Tables\Columns\IconColumn::make('en_cotizaciones')
+                    ->label('Cotizaciones')
+                    ->boolean(),
 
                 ToggleColumn::make('activo')
                     ->label('Activo')

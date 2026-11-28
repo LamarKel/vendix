@@ -18,7 +18,7 @@ class Cotizacion extends Model
 
     protected $fillable = [
         'empresa_id', 'cliente_id', 'user_id', 'numero', 'fecha',
-        'fecha_vencimiento', 'dias_vigencia', 'condiciones_pago', 'notas',
+        'fecha_vencimiento', 'dias_vigencia', 'condiciones_pago', 'notas', 'descuento_id', 'descuento_porcentaje',
         'subtotal', 'descuento', 'itbis', 'total', 'estado',
         'venta_id', 'aprobado_por', 'aprobado_en',
     ];
@@ -29,6 +29,7 @@ class Cotizacion extends Model
         'aprobado_en' => 'datetime',
         'estado' => EstadoCotizacion::class,
         'subtotal' => 'decimal:2',
+        'descuento_porcentaje' => 'decimal:2',
         'descuento' => 'decimal:2',
         'itbis' => 'decimal:2',
         'total' => 'decimal:2',
@@ -82,5 +83,29 @@ class Cotizacion extends Model
     public function puedeConvertirse(): bool
     {
         return $this->estado === EstadoCotizacion::APROBADA && $this->venta_id === null;
+    }
+
+    public function descuentoGeneral(): BelongsTo
+    {
+        return $this->belongsTo(Descuento::class, 'descuento_id');
+    }
+
+    /** Venció: pasó el final de su día de vencimiento (o quedó marcada como vencida). */
+    public function vencida(): bool
+    {
+        return $this->estado === EstadoCotizacion::VENCIDA
+            || ($this->fecha_vencimiento !== null && $this->fecha_vencimiento->copy()->endOfDay()->isPast());
+    }
+
+    /** Se puede halar en caja: abierta y sin vencer. */
+    public function sePuedeCobrar(): bool
+    {
+        return $this->estado->abierta() && $this->venta_id === null && ! $this->vencida();
+    }
+
+    /** Estado para mostrar: una abierta con la fecha pasada se ve "Vencida". */
+    public function estadoMostrado(): EstadoCotizacion
+    {
+        return $this->estado->abierta() && $this->vencida() ? EstadoCotizacion::VENCIDA : $this->estado;
     }
 }

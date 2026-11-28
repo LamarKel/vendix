@@ -95,7 +95,7 @@ class CotizacionTest extends TestCase
             'id' => $cotizacion->id,
             'empresa_id' => $this->empresa->id,
             'cliente_id' => $this->cliente->id,
-            'estado' => 'borrador',
+            'estado' => 'vigente',
         ]);
 
         $this->assertCount(1, $cotizacion->detalles);
@@ -221,7 +221,7 @@ class CotizacionTest extends TestCase
             $this->empresa,
         );
 
-        $this->assertEquals(EstadoCotizacion::BORRADOR, $cotizacion->estado);
+        $this->assertEquals(EstadoCotizacion::VIGENTE, $cotizacion->estado);
 
         $vencidas = $this->service->vencerExpiradas();
 
@@ -238,7 +238,7 @@ class CotizacionTest extends TestCase
 
         $this->assertNotEquals($original->id, $duplicada->id);
         $this->assertNotEquals($original->numero, $duplicada->numero);
-        $this->assertEquals(EstadoCotizacion::BORRADOR, $duplicada->estado);
+        $this->assertEquals(EstadoCotizacion::VIGENTE, $duplicada->estado);
         $this->assertCount(1, $duplicada->detalles);
         $this->assertEquals($original->detalles->first()->producto_id, $duplicada->detalles->first()->producto_id);
     }
@@ -315,24 +315,104 @@ class CotizacionTest extends TestCase
             ->assertSet('defaultAction', null);
     }
 
-    /** Un fallo al facturar (aquí: sin stock) sale como aviso, no como error 500. */
-    public function test_facturar_con_error_avisa_sin_romper(): void
+
+    private function descuento(bool $enCotizaciones = true, string $porcentaje = '10'): \App\Models\Descuento
     {
-        \Filament\Facades\Filament::setTenant($this->empresa);
+        return \App\Models\Descuento::create([
+            'empresa_id' => $this->empresa->id, 'nombre' => 'Desc '.$porcentaje.($enCotizaciones ? ' cot' : ' pos'),
+            'porcentaje' => $porcentaje, 'en_pos' => ! $enCotizaciones, 'en_cotizaciones' => $enCotizaciones, 'activo' => true,
+        ]);
+    }
+
+    /** Descuento general: se aplica al subtotal y el ITBIS se calcula sobre la base descontada. */
+    public function test_descuento_general_de_cotizaciones(): void
+    {
+        $d = $this->descuento();
+        $cot = $this->service->crear($this->datosCotizacion(['descuento_id' => $d->id]), $this->admin->id, $this->empresa);
+
+        $this->assertEquals('750.00', $cot->subtotal);     // 5 × 150
+        $this->assertEquals('75.00', $cot->descuento);     // 10 %
+        $this->assertEquals('121.50', $cot->itbis);        // 18 % de 675
+        $this->assertEquals('796.50', $cot->total);
+        $this->assertEquals('10.00', $cot->descuento_porcentaje);
+    }
+
+    public function test_no_acepta_un_descuento_que_no_es_de_cotizaciones(): void
+    {
+        $d = $this->descuento(enCotizaciones: false);
+
+        $this->expectException(RuntimeException::class);
+        $this->service->crear($this->datosCotizacion(['descuento_id' => $d->id]), $this->admin->id, $this->empresa);
+    }
+
+    public function test_editar_recalcula_y_anular_la_cierra(): void
+    {
+        $cot = $this->service->crear($this->datosCotizacion(), $this->admin->id, $this->empresa);
+        $cot = $this->service->actualizar($cot, $this->datosCotizacion(['lineas' => [
+            ['producto_id' => $this->producto->id, 'cantidad' => 2, 'precio_unitario' => 100],
+        ]]), $this->empresa);
+
+        $this->assertCount(1, $cot->detalles);
+        $this->assertEquals('200.00', $cot->subtotal);
+
+        $this->service->anular($cot, $this->empresa);
+        $this->assertSame(EstadoCotizacion::ANULADA, $cot->fresh()->estado);
+    }
+
+    public function test_volver_a_cotizar_usa_el_precio_de_hoy(): void
+    {
+        $cot = $this->service->crear($this->datosCotizacion(), $this->admin->id, $this->empresa);   // a 150
+        $this->producto->update(['precio' => 175]);
+
+        $nueva = $this->service->duplicar($cot, $this->empresa);
+
+        $this->assertEquals('175.00', $nueva->detalles->first()->precio_unitario);
+    }
+
+    /** La caja hala la cotización: precios y descuento cotizados sin PIN; al cobrar queda facturada. */
+    public function test_la_caja_hala_la_cotizacion_y_la_cobra(): void
+    {
         \App\Models\SecuenciaNcf::create([
             'empresa_id' => $this->empresa->id, 'tipo_comprobante' => \App\Enums\TipoComprobante::FACTURA_CONSUMO_FISICA,
             'prefijo' => 'B02', 'secuencia_desde' => 1, 'secuencia_actual' => 1, 'secuencia_hasta' => 100,
             'vencimiento' => now()->addYear(), 'activa' => true,
         ]);
-        $this->producto->update(['stock' => 0]);
-        $cotizacion = $this->service->crear($this->datosCotizacion(), $this->admin->id, $this->empresa);
-        $cotizacion->update(['estado' => EstadoCotizacion::APROBADA]);
+        $d = $this->descuento();
+        $cot = $this->service->crear($this->datosCotizacion(['descuento_id' => $d->id, 'lineas' => [
+            ['producto_id' => $this->producto->id, 'cantidad' => 2, 'precio_unitario' => 120],   // precio normal 150
+        ]]), $this->admin->id, $this->empresa);
+        app(\App\Services\ArqueoCajaService::class)->abrir('0', $this->admin->id, $this->empresa);
 
-        \Livewire\Livewire::test(\App\Filament\Resources\CotizacionResource\Pages\ViewCotizacion::class, ['record' => $cotizacion->getKey()])
-            ->callAction('facturar', data: ['tipo_comprobante' => 'B02', 'forma_pago' => 'efectivo', 'tipo_pago' => 1])
-            ->assertHasNoActionErrors()
-            ->assertNotified('No se pudo facturar');
+        \Livewire\Livewire::test(\App\Filament\Pages\PuntoDeVenta::class)
+            ->set('busquedaCotizacion', (string) (int) substr($cot->numero, 4))
+            ->assertSee($cot->numero)
+            ->call('cargarCotizacion', $cot->id)
+            ->assertSet('cotizacionId', $cot->id)
+            ->assertSet('clienteId', $this->cliente->id)
+            ->assertSet('descuentoId', (string) $d->id)
+            ->set('carrito.0.precio_unitario', '1')   // manipulado: vale el cotizado
+            ->set('tipoComprobante', \App\Enums\TipoComprobante::FACTURA_CONSUMO_FISICA->value)
+            ->set('formaPago', 'efectivo')
+            ->set('montoEfectivo', '1000')
+            ->call('cobrar')
+            ->assertSet('cotizacionId', null);
 
-        $this->assertNull($cotizacion->fresh()->venta_id);
+        $cot->refresh();
+        $this->assertSame(EstadoCotizacion::FACTURADA, $cot->estado);
+        $this->assertEquals(216, (float) $cot->venta->subtotalNeto());   // 240 − 10 %
+        $this->assertNotNull($cot->venta->arqueo_caja_id);
+    }
+
+    public function test_la_caja_no_carga_una_cotizacion_vencida(): void
+    {
+        $cot = $this->service->crear($this->datosCotizacion(), $this->admin->id, $this->empresa);
+        $cot->update(['fecha_vencimiento' => now()->subDay()]);
+        app(\App\Services\ArqueoCajaService::class)->abrir('0', $this->admin->id, $this->empresa);
+
+        \Livewire\Livewire::test(\App\Filament\Pages\PuntoDeVenta::class)
+            ->call('cargarCotizacion', $cot->id)
+            ->assertSet('cotizacionId', null)
+            ->assertSet('carrito', [])
+            ->assertNotified("Cotización {$cot->numero} vencida");
     }
 }

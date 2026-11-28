@@ -342,6 +342,31 @@
           @endif
         @endif
 
+        {{-- Halar cotización --}}
+        @if ($cotizacionId)
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.6rem .8rem;margin-bottom:.5rem;border-radius:.6rem;background:var(--pt-card-2)">
+            <span><strong>Cotización</strong> {{ $cotizacionEtiqueta }}</span>
+            <button type="button" wire:click="limpiarCarrito">Soltar</button>
+          </div>
+        @else
+          <div x-data="{ abierto: false }" style="position:relative;margin-bottom:.5rem">
+            <button type="button" style="width:100%" x-on:click="abierto = !abierto; $nextTick(() => $refs.buscaCot?.focus())">COTIZACIÓN</button>
+            <div x-show="abierto" x-on:click.outside="abierto = false" class="pt-resultados" style="top:52px">
+              <input type="text" x-ref="buscaCot" placeholder="Número o nombre del cliente…" wire:model.live.debounce.300ms="busquedaCotizacion" style="width:100%;margin-bottom:.4rem" />
+              @foreach ($this->cotizacionesBuscadas() as $cot)
+                <button type="button" wire:key="tcot-{{ $cot->id }}" wire:click="cargarCotizacion({{ $cot->id }})" x-on:click="abierto = false">
+                  <span><strong>{{ $cot->numero }}</strong> <span class="pt-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
+                    @if ($cot->vencida())<span class="pt-alerta"> vencida</span>@endif</span>
+                  <span class="pt-muted">RD$ {{ number_format((float) $cot->total, 2) }}</span>
+                </button>
+              @endforeach
+              @if ($busquedaCotizacion !== '' && $this->cotizacionesBuscadas()->isEmpty())
+                <p class="pt-muted" style="padding:.75rem">No hay cotizaciones abiertas con eso.</p>
+              @endif
+            </div>
+          </div>
+        @endif
+
         {{-- Búsqueda: nombre o código de barras (el lector USB "teclea" y manda Enter) --}}
         <div class="pt-busqueda">
           <input

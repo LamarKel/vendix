@@ -6,6 +6,9 @@ namespace App\Enums;
 
 enum EstadoCotizacion: string
 {
+    case VIGENTE   = 'vigente';
+    case ANULADA   = 'anulada';
+    // Estados del flujo anterior (enviar/aprobar): se conservan para cotizaciones viejas.
     case BORRADOR  = 'borrador';
     case ENVIADA   = 'enviada';
     case APROBADA  = 'aprobada';
@@ -16,6 +19,8 @@ enum EstadoCotizacion: string
     public function etiqueta(): string
     {
         return match ($this) {
+            self::VIGENTE   => 'Vigente',
+            self::ANULADA   => 'Anulada',
             self::BORRADOR  => 'Borrador',
             self::ENVIADA   => 'Enviada',
             self::APROBADA  => 'Aprobada',
@@ -28,6 +33,8 @@ enum EstadoCotizacion: string
     public function color(): string
     {
         return match ($this) {
+            self::VIGENTE   => 'success',
+            self::ANULADA   => 'gray',
             self::BORRADOR  => 'gray',
             self::ENVIADA   => 'info',
             self::APROBADA  => 'success',
@@ -39,6 +46,12 @@ enum EstadoCotizacion: string
 
     public function puedeEditar(): bool
     {
-        return $this === self::BORRADOR;
+        return in_array($this, [self::VIGENTE, self::BORRADOR], true);
+    }
+
+    /** Puede cargarse en caja (si además no venció): todavía no se facturó ni se anuló. */
+    public function abierta(): bool
+    {
+        return in_array($this, [self::VIGENTE, self::BORRADOR, self::ENVIADA, self::APROBADA], true);
     }
 }

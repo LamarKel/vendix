@@ -73,6 +73,40 @@
           </div>
         @endif
 
+        {{-- Halar cotización --}}
+        <div class="card">
+          @if ($cotizacionId)
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div><span class="badge badge-success">Cobrando cotización</span> <strong>{{ $cotizacionEtiqueta }}</strong></div>
+              <button type="button" class="btn btn-secondary" wire:click="limpiarCarrito">Soltar</button>
+            </div>
+          @else
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <h3 class="card-title" style="margin:0">Cotización</h3>
+              <input type="text" class="form-input" style="max-width:340px"
+                placeholder="Número o nombre del cliente…" wire:model.live.debounce.300ms="busquedaCotizacion" />
+            </div>
+            @if ($busquedaCotizacion !== '')
+              <ul class="pos-resultados" style="margin-top:.5rem">
+                @forelse ($this->cotizacionesBuscadas() as $cot)
+                  <li wire:key="cot-{{ $cot->id }}">
+                    <button type="button" wire:click="cargarCotizacion({{ $cot->id }})">
+                      <span>
+                        <strong>{{ $cot->numero }}</strong>
+                        <span class="pos-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
+                        @if ($cot->vencida())<span class="badge badge-danger">Vencida</span>@endif
+                      </span>
+                      <span class="pos-muted">RD$ {{ number_format((float) $cot->total, 2) }} · {{ $cot->fecha->format('d/m/Y') }}</span>
+                    </button>
+                  </li>
+                @empty
+                  <li class="pos-vacio">No hay cotizaciones abiertas con eso.</li>
+                @endforelse
+              </ul>
+            @endif
+          @endif
+        </div>
+
         {{-- Fila superior compacta: buscar cliente + buscar producto, solo sobre el carrito --}}
         <div class="pos-top-row">
           <div class="card pos-buscador-compacto">

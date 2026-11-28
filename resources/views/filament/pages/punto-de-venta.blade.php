@@ -3,7 +3,7 @@
   POS de mostrador (teclado + lector). Distribución tomada de los POS de caja más comunes en RD
   (Alegra POS, Eleventa, los sistemas de supermercado): lector arriba, carrito como protagonista,
   total grande a la derecha y todo el flujo operable con teclas de función, sin mouse.
-    F2 producto · F3 pedidos · F4 cliente · F7 comprobante · F12 cobrar · Esc cerrar
+    F2 producto · F3 pedidos · F4 cliente · F6 cotización · F7 comprobante · F12 cobrar · Esc cerrar
     ↑/↓ + Enter en los resultados · en el cobro: Enter o F12 confirma.
 --}}
 <x-filament-panels::page>
@@ -113,7 +113,7 @@
       const k = $event.key;
       if (k === 'Escape') { if (modalCobro) { modalCobro = false; enfocar('buscadorProducto'); } return; }
       if (modalCobro) { if (k === 'F12' || (k === 'Enter' && $event.target.tagName !== 'BUTTON')) { $event.preventDefault(); confirmar(); } return; }
-      const mapa = { F2: 'buscadorProducto', F3: 'buscadorPedido', F4: 'buscadorCliente', F7: 'tipoComprobante' };
+      const mapa = { F2: 'buscadorProducto', F3: 'buscadorPedido', F4: 'buscadorCliente', F6: 'buscadorCotizacion', F7: 'tipoComprobante' };
       if (mapa[k]) { $event.preventDefault(); enfocar(mapa[k]); }
       if (k === 'F12') { $event.preventDefault(); abrirCobro(); }
     "
@@ -146,6 +146,7 @@
           <span><kbd>F2</kbd> Producto</span>
           @if ($this->puedeCobrarPedidos())<span><kbd>F3</kbd> Pedidos</span>@endif
           <span><kbd>F4</kbd> Cliente</span>
+          <span><kbd>F6</kbd> Cotización</span>
           <span><kbd>F7</kbd> Comprobante</span>
           <span><kbd>F12</kbd> Cobrar</span>
         </span>
@@ -243,6 +244,41 @@
               @endif
             </div>
           @endif
+
+          {{-- Halar cotización: si el cliente vuelve, se carga todo tal cual se cotizó --}}
+          <div class="vx-card">
+            @if ($cotizacionId)
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap">
+                <span><span class="vx-badge vx-badge-ok">Cobrando cotización</span> <strong>{{ $cotizacionEtiqueta }}</strong></span>
+                <button type="button" class="vx-opcion" wire:click="limpiarCarrito">Soltar</button>
+              </div>
+            @else
+              <div class="vx-titulo"><span>Cotización</span><kbd>F6</kbd></div>
+              <div style="position:relative">
+                <input type="text" class="form-input" x-ref="buscadorCotizacion"
+                  placeholder="Número (COT-00012 o 12) o nombre del cliente…"
+                  wire:model.live.debounce.300ms="busquedaCotizacion" />
+                @if ($busquedaCotizacion !== '')
+                  <ul class="vx-lista" style="top:46px">
+                    @forelse ($this->cotizacionesBuscadas() as $cot)
+                      <li wire:key="cot-{{ $cot->id }}">
+                        <button type="button" wire:click="cargarCotizacion({{ $cot->id }})">
+                          <span>
+                            <strong>{{ $cot->numero }}</strong>
+                            <span class="vx-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
+                            @if ($cot->vencida())<span class="vx-badge vx-badge-mal">Vencida</span>@endif
+                          </span>
+                          <span class="vx-muted">RD$ {{ number_format((float) $cot->total, 2) }} · {{ $cot->fecha->format('d/m/Y') }}</span>
+                        </button>
+                      </li>
+                    @empty
+                      <li class="vx-muted" style="padding:.7rem">No hay cotizaciones abiertas con eso.</li>
+                    @endforelse
+                  </ul>
+                @endif
+              </div>
+            @endif
+          </div>
 
           {{-- Carrito --}}
           <div class="vx-card vx-carrito">

@@ -102,7 +102,7 @@ vuelven a leer de la base antes de calcular y de cobrar (`PuntoDeVenta::sanearCa
 nuevo debe seguir la misma regla y cubrirla con un test de "carrito manipulado".
 
 Descuentos: NO hay descuentos libres por línea (sanearCarrito pone 0). Solo el descuento global de
-la tabla maestra `descuentos`, y solo con el PIN de un supervisor (`ventas.autorizar_descuento`,
+la tabla maestra `descuentos` (los marcados `en_pos`), y solo con el PIN de un supervisor (`ventas.autorizar_descuento`,
 `AutorizacionSupervisorService`, 5 intentos/minuto). La autorización vive en propiedades
 `#[Locked]` del POS, se borra al cambiar el descuento y se guarda en
 `ventas.descuento_autorizado_por`.
@@ -134,14 +134,18 @@ base, lista activa y de la misma empresa) → precio de la presentación → pre
 - Sin sesión, las rutas con `auth` redirigen al login del panel (`redirectGuestsTo` en
   `bootstrap/app.php`); la app no tiene ruta `login`.
 
-### Cotización → caja
+### Cotizaciones
 
-Una cotización APROBADA se manda a caja (`CotizacionService::enviarACaja()`) como pedido en espera
-(`pedidos_venta.cotizacion_id`). La caja la cobra en su turno al precio cotizado (descuento de línea
-repartido en el precio) mientras esté vigente; vencida, al precio actual
-(`PuntoDeVenta::preciosDeCotizacion()`). `pedidoId` es `#[Locked]` por eso. Al cobrar,
-`PedidoVentaService::cobrar()` marca la cotización FACTURADA con su `venta_id`. "Facturar directo"
-(sin caja, sin arqueo) solo para `sucursales.administrar`.
+Solo cotizan: VIGENTE → (FACTURADA | ANULADA); vencida = pasó el final de su día de vencimiento
+(`Cotizacion::vencida()`, `estadoMostrado()`). Sin descuento por línea: un descuento GENERAL de la
+tabla `descuentos` marcado `en_cotizaciones` (sin PIN), guardado con su `descuento_porcentaje`; el
+ITBIS se calcula sobre la base descontada (`CotizacionService::guardarLineas()`). Los descuentos
+marcados `en_pos` son los que la caja ofrece (con PIN). Si el cliente vuelve, la caja la HALA
+(`PuntoDeVenta::cargarCotizacion()`, búsqueda por número o cliente, F6): carga productos, precios,
+cliente y descuento (autorizado por quien cotizó). Vencida no se carga: "Volver a cotizar"
+(`duplicar()`) copia productos con el precio de hoy. `cotizacionId` es `#[Locked]`; al cobrar se
+bloquea la cotización y queda FACTURADA con su `venta_id` en la misma transacción. Estados
+viejos (borrador/enviada/aprobada) siguen abiertos por compatibilidad.
 
 ### Origen de cada venta
 

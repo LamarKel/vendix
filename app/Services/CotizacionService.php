@@ -45,81 +45,164 @@ class CotizacionService
      *   dias_vigencia: int,
      *   condiciones_pago: string|null,
      *   notas: string|null,
-     *   lineas: array<int, array{producto_id: int, cantidad: float|string, precio_unitario: float|string, descuento?: float|string}>
+     *   descuento_id?: int|string|null,
+     *   lineas: array<int, array{producto_id: int, cantidad: float|string, precio_unitario: float|string}>
      * } $datos
      */
     public function crear(array $datos, int $userId, Empresa $empresa): Cotizacion
     {
-        $datos['lineas'] = array_values(array_filter(
+        $lineas = $this->lineasValidas($datos);
+
+        return DB::transaction(function () use ($datos, $lineas, $userId, $empresa) {
+            $cotizacion = Cotizacion::create([
+                'empresa_id' => $empresa->id,
+                'user_id' => $userId,
+                'numero' => $this->generarNumero($empresa),
+                'estado' => EstadoCotizacion::VIGENTE,
+            ] + $this->datosCabecera($datos, $empresa));
+
+            $this->guardarLineas($cotizacion, $lineas, $empresa);
+
+            return $cotizacion->refresh();
+        });
+    }
+
+    /** Edita una cotización abierta: reemplaza cabecera y líneas y recalcula totales. */
+    public function actualizar(Cotizacion $cotizacion, array $datos, Empresa $empresa): Cotizacion
+    {
+        if ((int) $cotizacion->empresa_id !== (int) $empresa->id) {
+            throw new RuntimeException('La cotización no pertenece a esta empresa.');
+        }
+
+        if (! $cotizacion->estado->puedeEditar() || $cotizacion->venta_id !== null) {
+            throw new RuntimeException('Esta cotización ya no se puede editar.');
+        }
+
+        $lineas = $this->lineasValidas($datos);
+
+        return DB::transaction(function () use ($cotizacion, $datos, $lineas, $empresa) {
+            $cotizacion->update($this->datosCabecera($datos, $empresa));
+            $cotizacion->detalles()->delete();
+            $this->guardarLineas($cotizacion, $lineas, $empresa);
+
+            return $cotizacion->refresh();
+        });
+    }
+
+    public function anular(Cotizacion $cotizacion, Empresa $empresa): Cotizacion
+    {
+        if ((int) $cotizacion->empresa_id !== (int) $empresa->id) {
+            throw new RuntimeException('La cotización no pertenece a esta empresa.');
+        }
+
+        if (! $cotizacion->estado->abierta() || $cotizacion->venta_id !== null) {
+            throw new RuntimeException('Solo se puede anular una cotización que no se ha facturado.');
+        }
+
+        $cotizacion->update(['estado' => EstadoCotizacion::ANULADA]);
+
+        return $cotizacion;
+    }
+
+    /** @return array<int, array{producto_id: int, cantidad: string, precio_unitario: string}> */
+    private function lineasValidas(array $datos): array
+    {
+        $lineas = array_values(array_filter(
             $datos['lineas'] ?? [],
             fn (array $l) => filled($l['producto_id'] ?? null)
                 && filled($l['cantidad'] ?? null)
                 && filled($l['precio_unitario'] ?? null),
         ));
 
-        if (empty($datos['lineas'])) {
+        if ($lineas === []) {
             throw new RuntimeException('La cotización debe tener al menos una línea.');
         }
 
-        return DB::transaction(function () use ($datos, $userId, $empresa) {
-            $diasVigencia = (int) ($datos['dias_vigencia'] ?? 15);
-            $fecha = $datos['fecha'];
-
-            $cotizacion = Cotizacion::create([
-                'empresa_id' => $empresa->id,
-                'cliente_id' => $datos['cliente_id'] ?? null,
-                'user_id' => $userId,
-                'numero' => $this->generarNumero($empresa),
-                'fecha' => $fecha,
-                'fecha_vencimiento' => now()->parse($fecha)->addDays($diasVigencia)->toDateString(),
-                'dias_vigencia' => $diasVigencia,
-                'condiciones_pago' => $datos['condiciones_pago'] ?? null,
-                'notas' => $datos['notas'] ?? null,
-                'estado' => EstadoCotizacion::BORRADOR,
-            ]);
-
-            $subtotalTotal = '0';
-            $descuentoTotal = '0';
-            $itbisTotal = '0';
-
-            foreach ($datos['lineas'] as $linea) {
-                $producto = Producto::where('empresa_id', $empresa->id)
-                    ->findOrFail($linea['producto_id']);
-
-                $cantidad = (string) $linea['cantidad'];
-                $precioUnitario = (string) $linea['precio_unitario'];
-                $descuentoLinea = (string) ($linea['descuento'] ?? '0');
-
-                $bruto = bcmul($cantidad, $precioUnitario, 2);
-                $subtotal = bcsub($bruto, $descuentoLinea, 2);
-
-                $porcentaje = (string) $producto->tasa_itbis->porcentaje();
-                $itbis = bcdiv(bcmul($subtotal, $porcentaje, 4), '100', 2);
-
-                DetalleCotizacion::create([
-                    'cotizacion_id' => $cotizacion->id,
-                    'producto_id' => $producto->id,
-                    'cantidad' => $cantidad,
-                    'precio_unitario' => $precioUnitario,
-                    'descuento' => $descuentoLinea,
-                    'itbis' => $itbis,
-                    'subtotal' => $subtotal,
-                ]);
-
-                $subtotalTotal = bcadd($subtotalTotal, $subtotal, 2);
-                $descuentoTotal = bcadd($descuentoTotal, $descuentoLinea, 2);
-                $itbisTotal = bcadd($itbisTotal, $itbis, 2);
+        foreach ($lineas as $linea) {
+            if (bccomp((string) $linea['cantidad'], '0', 4) <= 0 || bccomp((string) $linea['precio_unitario'], '0', 2) < 0) {
+                throw new RuntimeException('Cantidad o precio inválido en una línea de la cotización.');
             }
+        }
 
-            $cotizacion->update([
-                'subtotal' => $subtotalTotal,
-                'descuento' => $descuentoTotal,
-                'itbis' => $itbisTotal,
-                'total' => bcadd($subtotalTotal, $itbisTotal, 2),
+        return $lineas;
+    }
+
+    /** Cabecera común de crear/actualizar. El descuento se revalida contra la empresa. */
+    private function datosCabecera(array $datos, Empresa $empresa): array
+    {
+        $diasVigencia = max(1, (int) ($datos['dias_vigencia'] ?? 15));
+        $fecha = $datos['fecha'] ?? now()->toDateString();
+
+        $clienteId = filled($datos['cliente_id'] ?? null) ? (int) $datos['cliente_id'] : null;
+        if ($clienteId !== null && ! \App\Models\Cliente::where('empresa_id', $empresa->id)->whereKey($clienteId)->exists()) {
+            throw new RuntimeException('El cliente seleccionado no pertenece a esta empresa.');
+        }
+
+        $descuento = null;
+        if (filled($datos['descuento_id'] ?? null)) {
+            $descuento = \App\Models\Descuento::where('empresa_id', $empresa->id)
+                ->where('activo', true)
+                ->where('en_cotizaciones', true)
+                ->find((int) $datos['descuento_id']);
+
+            if ($descuento === null) {
+                throw new RuntimeException('Ese descuento no está disponible para cotizaciones.');
+            }
+        }
+
+        return [
+            'cliente_id' => $clienteId,
+            'fecha' => $fecha,
+            'fecha_vencimiento' => now()->parse($fecha)->addDays($diasVigencia)->toDateString(),
+            'dias_vigencia' => $diasVigencia,
+            'condiciones_pago' => $datos['condiciones_pago'] ?? null,
+            'notas' => $datos['notas'] ?? null,
+            'descuento_id' => $descuento?->id,
+            'descuento_porcentaje' => $descuento ? (string) $descuento->porcentaje : '0',
+        ];
+    }
+
+    /**
+     * Líneas sin descuento propio; el descuento general se aplica sobre el subtotal y el ITBIS se
+     * calcula sobre la base ya descontada (como lo hace la caja al cobrar).
+     */
+    private function guardarLineas(Cotizacion $cotizacion, array $lineas, Empresa $empresa): void
+    {
+        $factor = bcsub('1', bcdiv((string) $cotizacion->descuento_porcentaje, '100', 6), 6);
+        $subtotalTotal = '0';
+        $itbisTotal = '0';
+
+        foreach ($lineas as $linea) {
+            $producto = Producto::where('empresa_id', $empresa->id)->findOrFail($linea['producto_id']);
+
+            $cantidad = (string) $linea['cantidad'];
+            $precio = (string) $linea['precio_unitario'];
+            $subtotal = bcmul($cantidad, $precio, 2);
+            $base = bcmul($subtotal, $factor, 4);
+            $itbis = bcdiv(bcmul($base, (string) $producto->tasa_itbis->porcentaje(), 4), '100', 2);
+
+            DetalleCotizacion::create([
+                'cotizacion_id' => $cotizacion->id,
+                'producto_id' => $producto->id,
+                'cantidad' => $cantidad,
+                'precio_unitario' => $precio,
+                'descuento' => 0,
+                'itbis' => $itbis,
+                'subtotal' => $subtotal,
             ]);
 
-            return $cotizacion->refresh();
-        });
+            $subtotalTotal = bcadd($subtotalTotal, $subtotal, 2);
+            $itbisTotal = bcadd($itbisTotal, $itbis, 2);
+        }
+
+        $descuento = bcdiv(bcmul($subtotalTotal, (string) $cotizacion->descuento_porcentaje, 4), '100', 2);
+
+        $cotizacion->update([
+            'subtotal' => $subtotalTotal,
+            'descuento' => $descuento,
+            'itbis' => $itbisTotal,
+            'total' => bcadd(bcsub($subtotalTotal, $descuento, 2), $itbisTotal, 2),
+        ]);
     }
 
     public function convertirAVenta(Cotizacion $cotizacion, Empresa $empresa, array $opcionesVenta = []): Venta
@@ -161,74 +244,23 @@ class CotizacionService
         });
     }
 
-    /**
-     * Manda la cotización aprobada a caja como pedido en espera, a nombre del cliente. La caja la
-     * cobra al precio cotizado (descuento de línea ya incluido en el precio unitario) mientras esté
-     * vigente; vencida, se cobra al precio actual (ver PuntoDeVenta::sanearCarrito()).
-     */
-    public function enviarACaja(Cotizacion $cotizacion, Empresa $empresa, \App\Models\User $usuario): \App\Models\PedidoVenta
-    {
-        if ((int) $cotizacion->empresa_id !== (int) $empresa->id) {
-            throw new RuntimeException('La cotización no pertenece a esta empresa.');
-        }
-
-        if (! $cotizacion->puedeConvertirse()) {
-            throw new RuntimeException('Solo se puede enviar a caja una cotización aprobada y sin facturar.');
-        }
-
-        if ($cotizacion->fecha_vencimiento?->endOfDay()->isPast()) {
-            throw new RuntimeException('La cotización está vencida: duplícala para actualizar los precios.');
-        }
-
-        $yaEnviada = \App\Models\PedidoVenta::where('empresa_id', $empresa->id)
-            ->where('cotizacion_id', $cotizacion->id)
-            ->where('estado', \App\Enums\EstadoPedidoVenta::PENDIENTE->value)
-            ->first();
-
-        if ($yaEnviada !== null) {
-            throw new RuntimeException("Ya está en caja como pedido {$yaEnviada->etiquetaNumero()}.");
-        }
-
-        $cotizacion->load('detalles', 'cliente');
-
-        $lineas = $cotizacion->detalles->map(function (DetalleCotizacion $d) {
-            $cantidad = (string) $d->cantidad;
-            $precio = (string) $d->precio_unitario;
-
-            // El descuento de la línea se reparte en el precio unitario: la caja no tiene
-            // descuento libre por línea.
-            if (bccomp((string) $d->descuento, '0', 2) > 0 && bccomp($cantidad, '0', 4) > 0) {
-                $precio = bcsub($precio, bcdiv((string) $d->descuento, $cantidad, 4), 2);
-            }
-
-            return ['producto_id' => $d->producto_id, 'cantidad' => $cantidad, 'precio' => $precio];
-        })->all();
-
-        return app(PedidoVentaService::class)->crear(
-            $empresa,
-            $usuario,
-            $cotizacion->cliente?->nombre ?? "Cotización {$cotizacion->numero}",
-            $lineas,
-            $cotizacion->cliente_id,
-            "Cotización {$cotizacion->numero}",
-            $cotizacion->id,
-        );
-    }
-
     public function duplicar(Cotizacion $cotizacion, Empresa $empresa): Cotizacion
     {
         if ((int) $cotizacion->empresa_id !== (int) $empresa->id) {
             throw new RuntimeException('La cotización no pertenece a esta empresa.');
         }
 
-        $cotizacion->load('detalles');
+        $cotizacion->load('detalles.producto');
 
-        $lineas = $cotizacion->detalles->map(fn (DetalleCotizacion $d) => [
-            'producto_id' => $d->producto_id,
-            'cantidad' => (string) $d->cantidad,
-            'precio_unitario' => (string) $d->precio_unitario,
-            'descuento' => (string) $d->descuento,
-        ])->toArray();
+        // "Volver a cotizar": mismos productos y cantidades, con el precio de HOY (los inactivos
+        // se omiten).
+        $lineas = $cotizacion->detalles
+            ->filter(fn (DetalleCotizacion $d) => $d->producto?->activo)
+            ->map(fn (DetalleCotizacion $d) => [
+                'producto_id' => $d->producto_id,
+                'cantidad' => (string) $d->cantidad,
+                'precio_unitario' => (string) $d->producto->precio,
+            ])->values()->toArray();
 
         return $this->crear([
             'cliente_id' => $cotizacion->cliente_id,
@@ -236,6 +268,7 @@ class CotizacionService
             'dias_vigencia' => $cotizacion->dias_vigencia,
             'condiciones_pago' => $cotizacion->condiciones_pago,
             'notas' => $cotizacion->notas,
+            'descuento_id' => $cotizacion->descuentoGeneral?->activo && $cotizacion->descuentoGeneral?->en_cotizaciones ? $cotizacion->descuento_id : null,
             'lineas' => $lineas,
         ], auth()->id(), $empresa);
     }
@@ -243,6 +276,7 @@ class CotizacionService
     public function vencerExpiradas(): int
     {
         return Cotizacion::whereIn('estado', [
+            EstadoCotizacion::VIGENTE->value,
             EstadoCotizacion::BORRADOR->value,
             EstadoCotizacion::ENVIADA->value,
         ])

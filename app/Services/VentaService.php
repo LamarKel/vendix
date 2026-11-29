@@ -369,6 +369,11 @@ class VentaService
             // ni reponer el stock dos veces.
             $venta = Venta::query()->lockForUpdate()->findOrFail($venta->id);
 
+            // Ya salió mercancía con conduce: anular repondría stock que no está en el patio.
+            if ($venta->despachos()->exists()) {
+                throw new VentaInvalidaException('Esta factura ya tiene mercancía despachada (conduce). Haz una devolución por lo que el cliente regrese.');
+            }
+
             if ($venta->estaAnulada()) {
                 throw new VentaYaAnuladaException("La venta #{$venta->id} ya fue anulada anteriormente.");
             }

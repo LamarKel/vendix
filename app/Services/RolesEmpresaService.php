@@ -45,6 +45,7 @@ class RolesEmpresaService
                 'facturacion.acceder',
                 'caja.movimientos',
                 'delivery.asignar',
+                'despachos.ver',
                 'ventas.ver',
                 'ventas.aplicar_descuento',
                 'ventas.imprimir',
@@ -84,6 +85,8 @@ class RolesEmpresaService
                 'guard_name' => 'web',
             ]);
             $almacenista->syncPermissions([
+                'despachos.ver',
+                'despachos.despachar',
                 'inventario.ajustar',
                 // Registra lo que se pierde (dañado, vencido...); anular una merma devuelve stock
                 // y queda para Administrador, igual que anular compras.

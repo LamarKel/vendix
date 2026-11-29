@@ -81,6 +81,10 @@ class Permisos
                 'delivery.asignar' => 'Facturar ventas como delivery y asignarlas a un motorista',
                 'delivery.gestionar' => 'Abrir y cerrar turnos de delivery (fondo de cambio y cuadre del motorista)',
             ],
+            'Despachos' => [
+                'despachos.ver' => 'Ver mercancía pendiente de entrega y conduces',
+                'despachos.despachar' => 'Despachar mercancía y emitir conduces',
+            ],
             'Pedidos a caja' => [
                 'pedidos.crear' => 'Tomar pedidos y enviarlos a caja (vendedor de piso)',
                 'pedidos.ver' => 'Ver pedidos',

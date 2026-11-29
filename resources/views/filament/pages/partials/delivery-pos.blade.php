@@ -27,3 +27,16 @@
     @endif
   </div>
 @endif
+
+{{-- Ferretería: se cobra ahora y la mercancía sale después, por partes, con conduce. --}}
+@if ($this->puedeMandarADespacho() && ! $esDelivery)
+  <div class="{{ $clase ?? 'vx-card' }}">
+    <label style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;cursor:pointer">
+      <span>
+        <span class="vx-titulo" style="margin:0"><span>Se despacha después</span></span>
+        <span class="vx-muted" style="font-size:.75rem">Patio o camión, con conduce</span>
+      </span>
+      <input type="checkbox" wire:model="despachoPosterior" />
+    </label>
+  </div>
+@endif

@@ -29,6 +29,7 @@ enum Modulo: string
     case VENTAS_CAJAS = 'ventas_cajas';
     case VENTAS_PEDIDOS = 'ventas_pedidos';
     case VENTAS_DELIVERY = 'ventas_delivery';
+    case VENTAS_DESPACHOS = 'ventas_despachos';
 
     case INVENTARIO_KARDEX = 'inventario_kardex';
     case INVENTARIO_MERMAS = 'inventario_mermas';
@@ -65,6 +66,7 @@ enum Modulo: string
             self::VENTAS_CAJAS => 'Cajas registradoras (POS táctil y display)',
             self::VENTAS_PEDIDOS => 'Pedidos a caja (vendedor de piso)',
             self::VENTAS_DELIVERY => 'Delivery (motoristas)',
+            self::VENTAS_DESPACHOS => 'Despachos y conduces (entregas por partes)',
             self::INVENTARIO_KARDEX => 'Kardex',
             self::INVENTARIO_MERMAS => 'Mermas',
             self::INVENTARIO_LOCALIDADES => 'Sucursales y localidades',
@@ -93,7 +95,7 @@ enum Modulo: string
             self::COTIZACIONES => 'Comercial',
 
             self::VENTAS_POS, self::VENTAS_LISTADO, self::VENTAS_ARQUEO_CAJA,
-            self::VENTAS_CAJAS, self::VENTAS_PEDIDOS, self::VENTAS_DELIVERY => 'Ventas',
+            self::VENTAS_CAJAS, self::VENTAS_PEDIDOS, self::VENTAS_DELIVERY, self::VENTAS_DESPACHOS => 'Ventas',
 
             self::INVENTARIO_KARDEX, self::INVENTARIO_MERMAS, self::INVENTARIO_LOCALIDADES => 'Inventario',
 

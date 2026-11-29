@@ -159,8 +159,19 @@ misma transacción que la venta. El efectivo de lo que cobra el motorista NO cue
 (`ArqueoCajaService::resumen`, `efectivo_en_delivery`). Estados pendiente → en camino → entregado |
 devuelto (devuelto anula la venta). Cerrar (`delivery.gestionar`) exige no tener entregas abiertas;
 esperado = fondo + efectivo neto cobrado; lo contado ENTRA a la caja de quien cierra
-(`LIQUIDACION_DELIVERY`) y queda la diferencia. Ferretería no usa esto (cobra antes; pendiente:
-conduce con entregas parciales).
+(`LIQUIDACION_DELIVERY`) y queda la diferencia. Ferretería no usa esto: usa Despachos.
+
+### Despachos (ferretería)
+
+Se cobra primero; la mercancía sale después y por partes. `ventas.estado_despacho` (null = se
+entregó en mostrador; pendiente | parcial | completo). En el POS "Se despacha después" lo marca en
+la misma transacción; una factura ya hecha se manda desde la página (si no tiene conduces). Página
+Ventas → Despachos (`Modulo::VENTAS_DESPACHOS`, `despachos.ver` / `despachos.despachar`):
+`DespachoService::despachar()` crea un conduce (`despachos`, numerado `CD-000001` por empresa,
+bloqueando la fila de la empresa) con `detalle_despachos` por línea; nunca más de lo pendiente; los
+servicios no se despachan. El inventario ya bajó al facturar: lo pendiente es mercancía vendida en el
+patio. PDF `route('despachos.pdf')` con firmas. Con conduces, `VentaService::anular()` se niega (se
+hace devolución).
 
 ### Cotizaciones
 

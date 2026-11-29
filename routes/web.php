@@ -71,6 +71,10 @@ Route::middleware(['auth', EstablecerEmpresaPermisos::class, 'throttle:pdf'])->g
         ->middleware('can:productos.crear')
         ->name('productos.plantilla');
 
+    Route::get('/despachos/{despacho}/pdf', \App\Http\Controllers\DespachoPdfController::class)
+        ->middleware('can:despachos.ver')
+        ->name('despachos.pdf');
+
     Route::get('/arqueos-caja/{arqueoCaja}/pdf', ArqueoCajaPdfController::class)
         ->middleware('can:gestionar_arqueo_caja')
         ->name('arqueos-caja.pdf');

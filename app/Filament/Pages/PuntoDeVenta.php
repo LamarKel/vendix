@@ -151,6 +151,9 @@ class PuntoDeVenta extends Page
 
     public bool $deliveryCobraMotorista = true;
 
+    /** Ferretería: la mercancía sale después del cobro (despacho con conduce). */
+    public bool $despachoPosterior = false;
+
     public string $busquedaPedido = '';
 
     /**
@@ -758,6 +761,12 @@ class PuntoDeVenta extends Page
         $this->deliveryTelefono = '';
         $this->deliveryNombre = '';
         $this->deliveryCobraMotorista = true;
+        $this->despachoPosterior = false;
+    }
+
+    public function puedeMandarADespacho(): bool
+    {
+        return (bool) $this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DESPACHOS);
     }
 
     public function puedeHacerDelivery(): bool
@@ -1206,6 +1215,17 @@ class PuntoDeVenta extends Page
                 $registrar = fn (): Venta => DB::transaction(function () use ($registrarSinDelivery, $datosDelivery, $empresaDelivery) {
                     $venta = $registrarSinDelivery();
                     app(\App\Services\DeliveryService::class)->asignar($empresaDelivery, $venta, $datosDelivery);
+
+                    return $venta;
+                });
+            }
+
+            // Despacho posterior: la venta queda "pendiente de entrega" en la misma transacción.
+            if ($this->despachoPosterior && $this->puedeMandarADespacho()) {
+                $registrarSinDespacho = $registrar;
+                $registrar = fn (): Venta => DB::transaction(function () use ($registrarSinDespacho) {
+                    $venta = $registrarSinDespacho();
+                    $venta->update(['estado_despacho' => \App\Enums\EstadoDespacho::PENDIENTE]);
 
                     return $venta;
                 });

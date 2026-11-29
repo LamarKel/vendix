@@ -27,6 +27,7 @@ class Venta extends Model
     use LogsActivity;
 
     protected $fillable = [
+        'estado_despacho',
         'origen',
         'empresa_id', 'sucursal_id', 'cliente_id', 'user_id', 'tipo_comprobante', 'ncf', 'ncf_modifica',
         'venta_modificada_id', 'tipo_pago', 'fecha_limite_pago',
@@ -45,6 +46,7 @@ class Venta extends Model
     ];
 
     protected $casts = [
+        'estado_despacho' => \App\Enums\EstadoDespacho::class,
         'tipo_comprobante' => TipoComprobante::class,
         'origen' => OrigenVenta::class,
         'estado' => EstadoVenta::class,
@@ -244,5 +246,10 @@ class Venta extends Model
     public function entregaDelivery(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(EntregaDelivery::class);
+    }
+
+    public function despachos(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Despacho::class);
     }
 }

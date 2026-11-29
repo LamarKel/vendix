@@ -179,17 +179,26 @@
                 @forelse ($this->resultadosBusqueda() as $fila)
                   <li>
                     @if ($fila['tipo'] === 'pesado')
-                      <div class="flex items-center justify-between gap-2 pos-resultado-pesado" x-data="{ peso: '1.000' }">
+                      <div class="flex items-center justify-between gap-2 pos-resultado-pesado" x-data="{ peso: '1.000', modo: 'peso', agregar() { this.modo === 'monto' ? $wire.agregarProductoPorMonto({{ $fila['producto_id'] }}, this.peso) : $wire.agregarProductoPorPeso({{ $fila['producto_id'] }}, this.peso) } }">
                         <span>
                           {{ $fila['etiqueta'] }}
                           <span class="pos-muted">({{ $fila['precio_texto'] }})</span>
                         </span>
                         <span class="flex items-center gap-2">
-                          <input type="number" min="0.001" step="0.001" class="form-input pos-input-sm" x-model="peso" />
+                          <span class="flex gap-1">
+                            @foreach (['0.25' => '¼', '0.5' => '½', '1' => '1'] as $v => $t)
+                              <button type="button" class="btn btn-secondary" x-on:click="$wire.agregarProductoPorPeso({{ $fila['producto_id'] }}, '{{ $v }}')" title="{{ $t }} {{ $fila['unidad'] }}">{{ $t }}</button>
+                            @endforeach
+                          </span>
+                          <select class="form-input" style="width:auto" x-model="modo" title="Peso o monto en pesos">
+                            <option value="peso">{{ $fila['unidad'] }}</option>
+                            <option value="monto">RD$</option>
+                          </select>
+                          <input type="number" min="0.001" step="0.001" class="form-input pos-input-sm" x-model="peso" x-on:keydown.enter.stop="agregar()" />
                           <button
                             type="button"
                             class="btn btn-secondary pos-nowrap"
-                            x-on:click="$wire.agregarProductoPorPeso({{ $fila['producto_id'] }}, peso)"
+                            x-on:click="agregar()"
                           >
                             Agregar
                           </button>

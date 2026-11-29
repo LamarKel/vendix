@@ -504,6 +504,7 @@ class PuntoDeVenta extends Page
             'etiqueta' => $producto->nombre,
             'imagen' => $producto->imagen,
             'precio_texto' => 'RD$ '.number_format((float) $producto->precio_por_peso, 2).' / '.$producto->unidad_base,
+            'unidad' => $producto->unidad_base ?: 'lb',
             'controla_stock' => $producto->controla_stock,
             'stock' => $this->stockEnVenta($producto->id),
         ];
@@ -662,6 +663,41 @@ class PuntoDeVenta extends Page
 
         $this->busquedaProducto = '';
         $this->recalcularTotales();
+    }
+
+    /**
+     * Colmado: "dame 25 pesos de arroz". Se convierte el monto en peso con el precio vigente de la
+     * base (nunca uno del navegador) y se agrega como una pesada normal, redondeada a milésimas.
+     */
+    public function agregarProductoPorMonto(int $productoId, string $monto): void
+    {
+        $producto = Producto::query()
+            ->where('empresa_id', $this->empresaId())
+            ->where('activo', true)
+            ->where('tipo_venta', TipoVenta::PESADO->value)
+            ->find($productoId);
+
+        if ($producto === null) {
+            return;
+        }
+
+        $precio = (string) ($producto->precio_por_peso ?? 0);
+        if (! is_numeric($monto) || bccomp($monto, '0', 2) <= 0 || bccomp($precio, '0', 2) <= 0) {
+            Notification::make()->title('Ingresa un monto mayor a cero.')->danger()->send();
+
+            return;
+        }
+
+        // Redondeo a milésimas (bcdiv trunca: se suma media milésima antes).
+        $peso = bcadd(bcdiv($monto, $precio, 6), '0.0005', 3);
+
+        if (bccomp($peso, '0', 3) <= 0) {
+            Notification::make()->title('El monto no alcanza ni para una milésima.')->danger()->send();
+
+            return;
+        }
+
+        $this->agregarProductoPorPeso($producto->id, $peso);
     }
 
     public function quitarLinea(int $indice): void

@@ -202,6 +202,31 @@ class PuntoDeVentaPresentacionesTest extends TestCase
             ->assertSet('totales.total', '72.00');
     }
 
+    public function test_vender_pesado_por_monto_calcula_el_peso_con_el_precio_de_la_base(): void
+    {
+        $producto = $this->productoPesado(); // RD$45 la unidad base
+
+        Livewire::actingAs($this->vendedor())
+            ->test(PuntoDeVenta::class)
+            ->call('agregarProductoPorMonto', $producto->id, '90')
+            ->assertSet('carrito.0.cantidad', '2.000')
+            ->assertSet('carrito.0.precio_unitario', '45.00')
+            ->assertSet('totales.total', '90.00')
+            ->call('agregarProductoPorMonto', $producto->id, '25')
+            ->assertSet('carrito.1.cantidad', '0.556'); // 25 / 45 = 0.5555… → 0.556
+    }
+
+    public function test_vender_por_monto_cero_se_rechaza(): void
+    {
+        $producto = $this->productoPesado();
+
+        Livewire::actingAs($this->vendedor())
+            ->test(PuntoDeVenta::class)
+            ->call('agregarProductoPorMonto', $producto->id, '0')
+            ->assertSet('carrito', [])
+            ->assertNotified();
+    }
+
     public function test_agregar_producto_pesado_dos_veces_no_suma_crea_dos_lineas(): void
     {
         $producto = $this->productoPesado();

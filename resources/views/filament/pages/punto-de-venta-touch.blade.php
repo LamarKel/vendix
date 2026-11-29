@@ -33,7 +33,8 @@
       else { $wire.establecerDescuentoLinea(idx, this.buffer); }
       this.buffer = '';
     },
-    tocar(id) { $wire.tocarProducto(id, this.buffer); this.buffer = ''; },
+    porMonto: false,
+    tocar(id) { $wire.tocarProducto(id, this.buffer, this.porMonto); this.buffer = ''; this.porMonto = false; },
     feedback() {
       navigator.vibrate?.(35);
       if (!this.sonido) return;
@@ -447,10 +448,16 @@
 
         <div class="pt-teclado-ctn">
           <div>
-            <div class="pt-display-buffer" x-text="buffer || '0'"></div>
+            <div class="pt-display-buffer" x-text="(porMonto ? 'RD$ ' : '') + (buffer || '0')"></div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;margin-top:.4rem">
+              <button type="button" x-on:click="buffer = '0.25'; porMonto = false" title="Cuarto de libra">¼</button>
+              <button type="button" x-on:click="buffer = '0.5'; porMonto = false" title="Media libra">½</button>
+              <button type="button" x-on:click="buffer = '1'; porMonto = false">1</button>
+              <button type="button" x-on:click="porMonto = !porMonto" x-bind:class="porMonto && 'pt-primario'" title="Vender por monto: teclea los pesos y toca el producto">RD$</button>
+            </div>
             <p class="pt-muted" style="font-size:.85rem;line-height:1.35;margin-top:.5rem">
               <strong style="color:var(--pt-texto)">Cantidad:</strong> teclea el número y toca el producto
-              (o el peso, si es pesado). Para corregir una línea: selecciónala, teclea y pulsa ⏎.
+              (o el peso, si es pesado; con RD$, el monto en pesos). Para corregir una línea: selecciónala, teclea y pulsa ⏎.
             </p>
           </div>
           <div class="pt-teclado">

@@ -270,7 +270,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
      * numérico ANTES de tocarlo (convención de POS: "3" + producto = 3 unidades). Para productos
      * por peso es obligatorio: es el peso.
      */
-    public function tocarProducto(int $productoId, ?string $cantidad = null): void
+    public function tocarProducto(int $productoId, ?string $cantidad = null, bool $porMonto = false): void
     {
         $producto = Producto::query()
             ->where('empresa_id', $this->empresaId())
@@ -287,7 +287,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
             if ($cantidad === null || $cantidad <= 0) {
                 Notification::make()
                     ->title("«{$producto->nombre}» se vende por peso")
-                    ->body("Teclea el peso ({$producto->unidad_base}) en el teclado numérico y vuelve a tocar el producto.")
+                    ->body("Teclea el peso ({$producto->unidad_base}) o activa RD$ y teclea el monto, y vuelve a tocar el producto.")
                     ->warning()
                     ->send();
 
@@ -295,7 +295,9 @@ class PuntoDeVentaTouch extends PuntoDeVenta
             }
 
             $antes = count($this->carrito);
-            $this->agregarProductoPorPeso($producto->id, (string) $cantidad);
+            $porMonto
+                ? $this->agregarProductoPorMonto($producto->id, (string) $cantidad)
+                : $this->agregarProductoPorPeso($producto->id, (string) $cantidad);
 
             if (count($this->carrito) > $antes) {
                 $this->lineaSeleccionada = array_key_last($this->carrito);

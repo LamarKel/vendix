@@ -77,6 +77,10 @@ class Permisos
                 'caja.autorizar_salida' => 'Autorizar salidas de efectivo con su PIN (supervisor)',
                 'arqueo.cerrar_ajeno' => 'Cerrar cajas de otros cajeros (no solo la propia)',
             ],
+            'Delivery' => [
+                'delivery.asignar' => 'Facturar ventas como delivery y asignarlas a un motorista',
+                'delivery.gestionar' => 'Abrir y cerrar turnos de delivery (fondo de cambio y cuadre del motorista)',
+            ],
             'Pedidos a caja' => [
                 'pedidos.crear' => 'Tomar pedidos y enviarlos a caja (vendedor de piso)',
                 'pedidos.ver' => 'Ver pedidos',

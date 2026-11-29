@@ -44,6 +44,7 @@ class RolesEmpresaService
                 'pos.acceder',
                 'facturacion.acceder',
                 'caja.movimientos',
+                'delivery.asignar',
                 'ventas.ver',
                 'ventas.aplicar_descuento',
                 'ventas.imprimir',

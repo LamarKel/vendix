@@ -201,6 +201,25 @@ class ArqueoCajaService
         $ventasEfectivo = $this->aMoneda((string) ($sumas->sum_efectivo ?? '0'));
         $vuelto = $this->aMoneda((string) ($sumas->sum_vuelto ?? '0'));
 
+        // Delivery que cobra el motorista: ese efectivo (y el vuelto que él da) no está en la
+        // gaveta; entra cuando se liquida el turno del motorista (movimiento de entrada).
+        $enDelivery = $baseVentas()
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('entregas_delivery as ed')
+                ->whereColumn('ed.venta_id', 'ventas.id')->where('ed.cobra_motorista', true))
+            ->selectRaw(<<<'SQL'
+                COALESCE(SUM(
+                    CASE
+                        WHEN forma_pago = 'mixto' THEN COALESCE(monto_efectivo, 0)
+                        WHEN forma_pago = 'efectivo' THEN COALESCE(monto_efectivo, total)
+                        ELSE 0
+                    END
+                ), 0) as efectivo,
+                COALESCE(SUM(vuelto), 0) as vuelto
+            SQL)->first();
+        $efectivoDelivery = bcsub($this->aMoneda((string) ($enDelivery->efectivo ?? '0')), $this->aMoneda((string) ($enDelivery->vuelto ?? '0')), 2);
+        $ventasEfectivo = bcsub($ventasEfectivo, $this->aMoneda((string) ($enDelivery->efectivo ?? '0')), 2);
+        $vuelto = bcsub($vuelto, $this->aMoneda((string) ($enDelivery->vuelto ?? '0')), 2);
+
         $esperado = (string) $arqueo->fondo_inicial;
         foreach ([[$ventasEfectivo, 1], [$vuelto, -1], [$devolucionesEfectivo, -1], [$entradas, 1], [$salidas, -1]] as [$monto, $signo]) {
             $esperado = $signo > 0 ? bcadd($esperado, $monto, 2) : bcsub($esperado, $monto, 2);
@@ -217,6 +236,7 @@ class ArqueoCajaService
             'ventas_credito' => $this->aMoneda((string) (clone $credito)->sum('total')),
             'cantidad_anuladas' => $arqueo->ventas()->where('estado', EstadoVenta::ANULADA)->count(),
             'devoluciones_efectivo' => $devolucionesEfectivo,
+            'efectivo_en_delivery' => $efectivoDelivery,
             'entradas' => $entradas,
             'salidas' => $salidas,
             'efectivo_esperado' => $esperado,

@@ -148,6 +148,20 @@ PIN de un supervisor (queda en `autorizado_por`). Acción `movimientoCaja` en lo
 (`caja.movimientos`). Al cerrar se puede contar billete por billete (`DENOMINACIONES`, se guarda en
 `conteo_billetes`); el PDF del arqueo es el Z (cerrado) o el corte X (abierto).
 
+### Delivery (colmado/minimarket)
+
+`App\Services\DeliveryService` + página Ventas → Delivery (`Modulo::VENTAS_DELIVERY`). El motorista
+(`users.es_motorista`) tiene un turno (`turnos_delivery`, uno abierto por motorista): al abrirlo el
+fondo de cambio SALE de la caja de quien abre (movimiento `FONDO_DELIVERY`). En el POS se marca
+"Delivery" (`delivery.asignar`): motorista, dirección, si cobra él; el cargo es el producto de
+servicio `ENVIO` de la empresa (su precio = cargo) y la entrega (`entregas_delivery`) se liga en la
+misma transacción que la venta. El efectivo de lo que cobra el motorista NO cuenta en la caja
+(`ArqueoCajaService::resumen`, `efectivo_en_delivery`). Estados pendiente → en camino → entregado |
+devuelto (devuelto anula la venta). Cerrar (`delivery.gestionar`) exige no tener entregas abiertas;
+esperado = fondo + efectivo neto cobrado; lo contado ENTRA a la caja de quien cierra
+(`LIQUIDACION_DELIVERY`) y queda la diferencia. Ferretería no usa esto (cobra antes; pendiente:
+conduce con entregas parciales).
+
 ### Cotizaciones
 
 Solo cotizan: VIGENTE → (FACTURADA | ANULADA); vencida = pasó el final de su día de vencimiento

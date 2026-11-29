@@ -240,4 +240,9 @@ class Venta extends Model
     {
         return $this->belongsTo(Sucursal::class);
     }
+
+    public function entregaDelivery(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(EntregaDelivery::class);
+    }
 }

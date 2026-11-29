@@ -138,6 +138,19 @@ class PuntoDeVenta extends Page
 
     public string $busquedaCotizacion = '';
 
+    /** Delivery (colmado): a qué motorista va, dirección y si él cobra. */
+    public bool $esDelivery = false;
+
+    public string $deliveryTurnoId = '';
+
+    public string $deliveryDireccion = '';
+
+    public string $deliveryTelefono = '';
+
+    public string $deliveryNombre = '';
+
+    public bool $deliveryCobraMotorista = true;
+
     public string $busquedaPedido = '';
 
     /**
@@ -722,6 +735,7 @@ class PuntoDeVenta extends Page
     public function limpiarCarrito(): void
     {
         $this->carrito = [];
+        $this->reiniciarDelivery();
         $this->pedidoId = null;
         $this->pedidoEtiqueta = '';
         $this->cotizacionId = null;
@@ -734,6 +748,72 @@ class PuntoDeVenta extends Page
         $this->descuentoGlobal = '0.00';
         $this->busquedaProducto = '';
         $this->recalcularTotales();
+    }
+
+    private function reiniciarDelivery(): void
+    {
+        $this->esDelivery = false;
+        $this->deliveryTurnoId = '';
+        $this->deliveryDireccion = '';
+        $this->deliveryTelefono = '';
+        $this->deliveryNombre = '';
+        $this->deliveryCobraMotorista = true;
+    }
+
+    public function puedeHacerDelivery(): bool
+    {
+        return (bool) ($this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DELIVERY))
+            && (auth()->user()?->can('delivery.asignar') ?? false);
+    }
+
+    /** @return \Illuminate\Support\Collection<int, \App\Models\TurnoDelivery> */
+    public function turnosDeliveryAbiertos(): \Illuminate\Support\Collection
+    {
+        return once(fn () => \App\Models\TurnoDelivery::query()
+            ->where('empresa_id', $this->empresaId())
+            ->where('estado', 'abierto')
+            ->with('motorista:id,name')
+            ->withCount(['entregas as pendientes_count' => fn ($q) => $q->whereIn('estado', ['pendiente', 'en_camino'])])
+            ->orderBy('abierto_en')
+            ->get());
+    }
+
+    public function updatedEsDelivery(bool $valor): void
+    {
+        if (! $valor) {
+            return;
+        }
+
+        if (! $this->puedeHacerDelivery()) {
+            $this->esDelivery = false;
+
+            return;
+        }
+
+        $turnos = $this->turnosDeliveryAbiertos();
+        if ($turnos->isEmpty()) {
+            $this->esDelivery = false;
+            Notification::make()->title('No hay ningún motorista con delivery abierto.')
+                ->body('Ábrele el delivery a un motorista en Ventas → Delivery.')->warning()->send();
+
+            return;
+        }
+
+        if ($turnos->count() === 1) {
+            $this->deliveryTurnoId = (string) $turnos->first()->id;
+        }
+
+        if ($cliente = $this->clienteSeleccionado()) {
+            $this->deliveryNombre = $this->deliveryNombre ?: (string) $cliente->nombre;
+            $this->deliveryTelefono = $this->deliveryTelefono ?: (string) $cliente->telefono;
+            $this->deliveryDireccion = $this->deliveryDireccion ?: (string) $cliente->direccion;
+        }
+
+        // El cargo por envío entra como una línea más (producto de servicio "ENVIO").
+        $envio = app(\App\Services\DeliveryService::class)->productoEnvio($this->empresa());
+        if (! collect($this->carrito)->contains(fn (array $l) => (int) $l['producto_id'] === $envio->id)) {
+            $this->agregarProducto($envio->id);
+        }
     }
 
     public function stockDeLinea(array $linea): ?float
@@ -1061,6 +1141,19 @@ class PuntoDeVenta extends Page
             return;
         }
 
+        if ($this->esDelivery) {
+            if (! $this->puedeHacerDelivery()) {
+                Notification::make()->title('No tienes permiso para facturar delivery.')->danger()->send();
+
+                return;
+            }
+            if (blank($this->deliveryTurnoId) || mb_strlen(trim($this->deliveryDireccion)) < 3) {
+                Notification::make()->title('Para el delivery elige el motorista y escribe la dirección.')->danger()->send();
+
+                return;
+            }
+        }
+
         try {
             $registrar = fn (): Venta => app(VentaService::class)->registrar([
                 'origen' => static::origenVenta(),
@@ -1094,6 +1187,25 @@ class PuntoDeVenta extends Page
 
                     $venta = $registrarSolo();
                     $cotizacion->update(['estado' => \App\Enums\EstadoCotizacion::FACTURADA, 'venta_id' => $venta->id]);
+
+                    return $venta;
+                });
+            }
+
+            // Delivery: la entrega se liga al turno del motorista en la misma transacción.
+            if ($this->esDelivery) {
+                $datosDelivery = [
+                    'turno_id' => $this->deliveryTurnoId,
+                    'direccion' => $this->deliveryDireccion,
+                    'telefono' => $this->deliveryTelefono,
+                    'cliente_nombre' => $this->deliveryNombre,
+                    'cobra_motorista' => $this->deliveryCobraMotorista && ! $this->ventaACredito,
+                ];
+                $empresaDelivery = $this->empresa();
+                $registrarSinDelivery = $registrar;
+                $registrar = fn (): Venta => DB::transaction(function () use ($registrarSinDelivery, $datosDelivery, $empresaDelivery) {
+                    $venta = $registrarSinDelivery();
+                    app(\App\Services\DeliveryService::class)->asignar($empresaDelivery, $venta, $datosDelivery);
 
                     return $venta;
                 });
@@ -1166,6 +1278,7 @@ class PuntoDeVenta extends Page
         }
 
         $this->carrito = [];
+        $this->reiniciarDelivery();
         $this->pedidoId = null;
         $this->pedidoEtiqueta = '';
         $this->cotizacionId = null;

@@ -36,6 +36,7 @@ class User extends Authenticatable implements FilamentUser, HasDefaultTenant, Ha
         'password',
         'impresora_facturacion_id',
         'activo',
+        'es_motorista',
     ];
 
     protected $hidden = [

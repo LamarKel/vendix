@@ -442,6 +442,8 @@
             </p>
           </div>
 
+          @include('filament.pages.partials.delivery-pos')
+
           {{-- Descuento (solo de la tabla maestra, con PIN de supervisor) --}}
           @if ($this->descuentosDisponibles()->isNotEmpty())
             <div class="vx-card">

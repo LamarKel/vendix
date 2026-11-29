@@ -291,6 +291,8 @@
       </div>
 
       <div class="pos-side">
+        @include('filament.pages.partials.delivery-pos', ['clase' => 'card'])
+
         {{-- Totales --}}
         <div class="card pos-totales">
           <h3 class="card-title">Totales</h3>

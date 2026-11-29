@@ -14,6 +14,9 @@ enum MotivoMovimientoCaja: string
     // Entradas
     case CAMBIO = 'cambio';
     case FONDO_ADICIONAL = 'fondo_adicional';
+    // Delivery (los registra DeliveryService, no se eligen a mano)
+    case FONDO_DELIVERY = 'fondo_delivery';
+    case LIQUIDACION_DELIVERY = 'liquidacion_delivery';
     // Ambos
     case OTRO = 'otro';
 
@@ -26,6 +29,8 @@ enum MotivoMovimientoCaja: string
             self::DEPOSITO_BANCO => 'Depósito al banco',
             self::CAMBIO => 'Cambio / sencillo',
             self::FONDO_ADICIONAL => 'Fondo adicional',
+            self::FONDO_DELIVERY => 'Fondo de cambio a delivery',
+            self::LIQUIDACION_DELIVERY => 'Liquidación de delivery',
             self::OTRO => 'Otro',
         };
     }

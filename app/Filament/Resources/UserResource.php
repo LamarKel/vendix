@@ -83,6 +83,10 @@ class UserResource extends Resource
                 ->dehydrated(fn ($state) => filled($state))
                 ->dehydrateStateUsing(fn ($state) => Hash::make($state)),
 
+            Toggle::make('es_motorista')
+                ->label('Es motorista (delivery)')
+                ->helperText('Aparece para abrirle delivery y asignarle ventas.'),
+
             Select::make('roles')
                 ->label('Roles')
                 // El Select no se scopea solo: relationship() arma sus opciones consultando

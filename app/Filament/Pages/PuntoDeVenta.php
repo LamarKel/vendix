@@ -1793,7 +1793,10 @@ class PuntoDeVenta extends Page
     public function movimientoCajaAction(): Action
     {
         return Action::make('movimientoCaja')
-            ->label('Entrada / salida de efectivo')
+            ->label('Efectivo')
+            ->tooltip('Entrada o salida de efectivo')
+            ->size('sm')
+            ->color('gray')
             ->icon(Heroicon::OutlinedBanknotes)
             ->color('gray')
             ->visible(fn () => $this->arqueoAbierto() !== null && (bool) auth()->user()?->can('caja.movimientos'))

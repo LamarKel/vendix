@@ -72,15 +72,15 @@
       font-family: Inter, system-ui, sans-serif; color-scheme: dark;
       -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
     }
-    .post button { min-height: 48px; min-width: 48px; border: 0; border-radius: 10px; cursor: pointer;
+    .post button:not(.fi-modal *) { min-height: 48px; min-width: 48px; border: 0; border-radius: 10px; cursor: pointer;
       color: var(--pt-texto); background: var(--pt-card-2); font: inherit; font-weight: 600;
       touch-action: manipulation; transition: transform .06s, filter .06s; }
-    .post button:active:not(:disabled) { transform: scale(.96); filter: brightness(1.25); }
-    .post button:disabled { opacity: .4; cursor: not-allowed; }
-    .post input, .post select { min-height: 48px; background: var(--pt-bg); color: var(--pt-texto);
+    .post button:not(.fi-modal *):active:not(:disabled) { transform: scale(.96); filter: brightness(1.25); }
+    .post button:not(.fi-modal *):disabled { opacity: .4; cursor: not-allowed; }
+    .post :is(input, select):not(.fi-modal *) { min-height: 48px; background: var(--pt-bg); color: var(--pt-texto);
       border: 1px solid var(--pt-borde); border-radius: 10px; padding: 0 .9rem; font: inherit; font-size: 1.05rem;
       width: 100%; -webkit-user-select: text; user-select: text; }
-    .post input:focus, .post select:focus { outline: 2px solid var(--pt-primario); outline-offset: 0; }
+    .post :is(input, select):not(.fi-modal *):focus { outline: 2px solid var(--pt-primario); outline-offset: 0; }
     .pt-salir { display: inline-grid; place-items: center; min-width: 48px; min-height: 48px; border-radius: 10px; }
     .pt-salir:active { filter: brightness(1.25); }
     .pt-primario { background: var(--pt-primario) !important; color: #fff !important; }
@@ -95,6 +95,16 @@
     .pt-header img { height: 40px; width: auto; border-radius: 6px; }
     .pt-header .pt-empresa { font-weight: 700; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pt-header .pt-espacio { flex: 1; }
+    /* Botones del encabezado: cuadrados, con el ícono centrado. */
+    .pt-header > button:not(.pt-chip), .pt-header > a { display: inline-grid; place-items: center; padding: 0; width: 48px; }
+    .pt-header .pt-chip { min-height: 40px; padding: 0 .75rem; font-size: .9rem; }
+    .pt-menu { position: relative; }
+    .pt-menu .pt-resultados { top: 48px; left: auto; right: 0; width: min(420px, 90vw); z-index: 40; }
+    .pt-badge { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; padding: 0 .3rem;
+      border-radius: 999px; background: var(--pt-primario); color: #fff; font-size: .75rem; font-weight: 800; }
+    .pt-cargado { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem .5rem .35rem .8rem;
+      border-radius: .6rem; background: var(--pt-card-2); font-size: .9rem; }
+    .pt-cargado button { min-height: 36px !important; padding: 0 .8rem; }
     .pt-chip { display: inline-flex; align-items: center; gap: .4rem; padding: 0 .9rem; min-height: 48px;
       border-radius: 10px; background: var(--pt-card-2); white-space: nowrap; }
 
@@ -179,6 +189,51 @@
     @endif
 
     <span class="pt-espacio"></span>
+
+    @if ($turnoListo && $this->puedeCobrarPedidos())
+      @php $nPedidos = $this->pedidosPendientes()->count(); @endphp
+      <div class="pt-menu" x-data="{ abierto: false }">
+        <button type="button" class="pt-chip" x-on:click="abierto = !abierto; $nextTick(() => $refs.buscaPedido?.focus())" title="Pedidos en espera">
+          <x-filament::icon icon="heroicon-o-clipboard-document-list" style="width:1.25rem;height:1.25rem" />
+          Pedidos @if ($nPedidos > 0)<span class="pt-badge">{{ $nPedidos }}</span>@endif
+        </button>
+        <div x-show="abierto" x-cloak x-on:click.outside="abierto = false" class="pt-resultados">
+          <input type="text" x-ref="buscaPedido" placeholder="¿A nombre de quién? o número..." wire:model.live.debounce.300ms="busquedaPedido" style="width:100%;margin-bottom:.4rem" />
+          @forelse ($this->pedidosPendientes() as $pedido)
+            <button type="button" wire:key="ped-{{ $pedido->id }}" wire:click="cargarPedido({{ $pedido->id }})" x-on:click="abierto = false">
+              <span><strong>{{ $pedido->nombre_cliente }}</strong> <span class="pt-muted">{{ $pedido->etiquetaNumero() }}</span></span>
+              <span class="pt-muted">{{ $pedido->detalles_count }} art. · RD$ {{ number_format((float) $pedido->total_estimado, 2) }}</span>
+            </button>
+          @empty
+            <p class="pt-muted" style="padding:.75rem">No hay pedidos pendientes.</p>
+          @endforelse
+        </div>
+      </div>
+    @endif
+
+    @if ($turnoListo)
+      <div class="pt-menu" x-data="{ abierto: false }">
+        <button type="button" class="pt-chip" x-on:click="abierto = !abierto; $nextTick(() => $refs.buscaCot?.focus())" title="Halar una cotización">
+          <x-filament::icon icon="heroicon-o-document-text" style="width:1.25rem;height:1.25rem" />
+          Cotización
+        </button>
+        <div x-show="abierto" x-cloak x-on:click.outside="abierto = false" class="pt-resultados">
+          <input type="text" x-ref="buscaCot" placeholder="Número o nombre del cliente…" wire:model.live.debounce.300ms="busquedaCotizacion" style="width:100%;margin-bottom:.4rem" />
+          @foreach ($this->cotizacionesBuscadas() as $cot)
+            <button type="button" wire:key="tcot-{{ $cot->id }}" wire:click="cargarCotizacion({{ $cot->id }})" x-on:click="abierto = false">
+              <span><strong>{{ $cot->numero }}</strong> <span class="pt-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
+                @if ($cot->vencida())<span class="pt-alerta"> vencida</span>@endif</span>
+              <span class="pt-muted">RD$ {{ number_format((float) $cot->total, 2) }}</span>
+            </button>
+          @endforeach
+          @if ($busquedaCotizacion === '')
+            <p class="pt-muted" style="padding:.5rem .75rem">Escriba el número o el nombre del cliente.</p>
+          @elseif ($this->cotizacionesBuscadas()->isEmpty())
+            <p class="pt-muted" style="padding:.75rem">No hay cotizaciones abiertas con eso.</p>
+          @endif
+        </div>
+      </div>
+    @endif
 
     @if ($turnoListo && auth()->user()?->can('caja.movimientos'))
       <button type="button" class="pt-chip pt-ocultar-tablet" wire:click="mountAction('movimientoCaja')" title="Entrada o salida de efectivo">
@@ -320,58 +375,11 @@
       </section>
 
       <section class="pt-der">
-        {{-- Pedidos a caja: el vendedor de piso los envió a nombre del cliente --}}
-        @if ($this->puedeCobrarPedidos())
-          @if ($pedidoId)
-            <div class="pt-pedido-cargado" style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.6rem .8rem;margin-bottom:.5rem;border-radius:.6rem;background:var(--pt-card-2)">
-              <span><strong>Cobrando pedido</strong> {{ $pedidoEtiqueta }}</span>
-              <button type="button" wire:click="soltarPedido">Soltar</button>
-            </div>
-          @else
-            <div x-data="{ abierto: false }" style="position:relative;margin-bottom:.5rem">
-              <button type="button" style="width:100%" x-on:click="abierto = !abierto; $nextTick(() => $refs.buscaPedido?.focus())">
-                PEDIDOS EN ESPERA
-                @php $nPedidos = $this->pedidosPendientes()->count(); @endphp
-                @if ($nPedidos > 0)<span class="pt-primario" style="margin-left:.4rem;padding:0 .5rem;border-radius:999px">{{ $nPedidos }}</span>@endif
-              </button>
-              <div x-show="abierto" x-on:click.outside="abierto = false" class="pt-resultados" style="top:52px">
-                <input type="text" x-ref="buscaPedido" placeholder="¿A nombre de quién? o número..." wire:model.live.debounce.300ms="busquedaPedido" style="width:100%;margin-bottom:.4rem" />
-                @forelse ($this->pedidosPendientes() as $pedido)
-                  <button type="button" wire:key="ped-{{ $pedido->id }}" wire:click="cargarPedido({{ $pedido->id }})" x-on:click="abierto = false">
-                    <span><strong>{{ $pedido->nombre_cliente }}</strong> <span class="pt-muted">{{ $pedido->etiquetaNumero() }}</span></span>
-                    <span class="pt-muted">{{ $pedido->detalles_count }} art. · RD$ {{ number_format((float) $pedido->total_estimado, 2) }}</span>
-                  </button>
-                @empty
-                  <p class="pt-muted" style="padding:.75rem">No hay pedidos pendientes.</p>
-                @endforelse
-              </div>
-            </div>
-          @endif
-        @endif
-
-        {{-- Halar cotización --}}
-        @if ($cotizacionId)
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.6rem .8rem;margin-bottom:.5rem;border-radius:.6rem;background:var(--pt-card-2)">
-            <span><strong>Cotización</strong> {{ $cotizacionEtiqueta }}</span>
-            <button type="button" wire:click="limpiarCarrito">Soltar</button>
-          </div>
-        @else
-          <div x-data="{ abierto: false }" style="position:relative;margin-bottom:.5rem">
-            <button type="button" style="width:100%" x-on:click="abierto = !abierto; $nextTick(() => $refs.buscaCot?.focus())">COTIZACIÓN</button>
-            <div x-show="abierto" x-on:click.outside="abierto = false" class="pt-resultados" style="top:52px">
-              <input type="text" x-ref="buscaCot" placeholder="Número o nombre del cliente…" wire:model.live.debounce.300ms="busquedaCotizacion" style="width:100%;margin-bottom:.4rem" />
-              @foreach ($this->cotizacionesBuscadas() as $cot)
-                <button type="button" wire:key="tcot-{{ $cot->id }}" wire:click="cargarCotizacion({{ $cot->id }})" x-on:click="abierto = false">
-                  <span><strong>{{ $cot->numero }}</strong> <span class="pt-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
-                    @if ($cot->vencida())<span class="pt-alerta"> vencida</span>@endif</span>
-                  <span class="pt-muted">RD$ {{ number_format((float) $cot->total, 2) }}</span>
-                </button>
-              @endforeach
-              @if ($busquedaCotizacion !== '' && $this->cotizacionesBuscadas()->isEmpty())
-                <p class="pt-muted" style="padding:.75rem">No hay cotizaciones abiertas con eso.</p>
-              @endif
-            </div>
-          </div>
+        {{-- Pedido o cotización cargados (se buscan desde los botones del encabezado) --}}
+        @if ($pedidoId)
+          <div class="pt-cargado"><span><strong>Pedido</strong> {{ $pedidoEtiqueta }}</span><button type="button" wire:click="soltarPedido">Soltar</button></div>
+        @elseif ($cotizacionId)
+          <div class="pt-cargado"><span><strong>Cotización</strong> {{ $cotizacionEtiqueta }}</span><button type="button" wire:click="limpiarCarrito">Soltar</button></div>
         @endif
 
         {{-- Búsqueda: nombre o código de barras (el lector USB "teclea" y manda Enter) --}}

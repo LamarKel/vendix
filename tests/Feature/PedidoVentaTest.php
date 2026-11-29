@@ -285,7 +285,7 @@ class PedidoVentaTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(\App\Filament\Pages\PuntoDeVentaTouch::class)
             ->call('seleccionarCaja', $caja->id)
-            ->assertSee('PEDIDOS EN ESPERA')
+            ->assertSee('Pedidos en espera')
             ->call('cargarPedido', $pedido->id)
             ->assertSet('pedidoId', $pedido->id)
             ->assertSet('carrito.0.cantidad', '3')

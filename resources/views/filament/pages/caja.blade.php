@@ -22,92 +22,83 @@
         </div>
       </div>
     @else
-      <div class="flex justify-end" style="margin-bottom:.5rem">{{ $this->movimientoCajaAction }}</div>
-      <div class="pos-grid">
-      <div class="pos-main">
-        {{-- Pedidos en espera: los que manda el vendedor de piso o una cotización aprobada --}}
-        @if ($this->puedeCobrarPedidos())
-          <div class="card">
-            @if ($pedidoId)
-              <div class="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <span class="badge badge-success">Cobrando pedido</span>
-                  <strong>{{ $pedidoEtiqueta }}</strong>
-                </div>
-                <button type="button" class="btn btn-secondary" wire:click="soltarPedido">Soltar pedido</button>
-              </div>
-            @else
-              @php $pedidos = $this->pedidosPendientes(); @endphp
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <h3 class="card-title" style="margin:0">
-                  Pedidos en espera
-                  @if ($pedidos->isNotEmpty())<span class="badge badge-success">{{ $pedidos->count() }}</span>@endif
-                </h3>
-                <input type="text" class="form-input" style="max-width:340px"
-                  placeholder="Buscar por nombre del cliente o número…"
-                  wire:model.live.debounce.300ms="busquedaPedido" />
-              </div>
-              @if ($pedidos->isNotEmpty())
-                <ul class="pos-resultados" wire:poll.15s style="margin-top:.5rem">
-                  @foreach ($pedidos as $pedido)
-                    <li wire:key="pedido-{{ $pedido->id }}">
-                      <button type="button" wire:click="cargarPedido({{ $pedido->id }})">
-                        <span>
-                          <strong>{{ $pedido->nombre_cliente }}</strong>
-                          <span class="pos-muted">{{ $pedido->etiquetaNumero() }}</span>
-                          @if ($pedido->cotizacion_id)<span class="badge badge-success">Cotización</span>@endif
-                        </span>
-                        <span class="pos-muted">
-                          {{ $pedido->detalles_count }} art. · RD$ {{ number_format((float) $pedido->total_estimado, 2) }}
-                          · {{ $pedido->vendedor?->name }} · {{ $pedido->created_at->diffForHumans() }}
-                        </span>
-                      </button>
-                    </li>
-                  @endforeach
-                </ul>
-              @elseif ($busquedaPedido !== '')
-                <p class="pos-muted mt-2">No hay pedidos pendientes con ese nombre.</p>
-              @else
-                <p class="pos-muted mt-2">No hay pedidos en espera.</p>
-              @endif
-            @endif
-          </div>
+      {{-- Arriba y pequeño: pedidos en espera, cotización y efectivo (cada uno abre su menú) --}}
+      <div class="caja-barra" x-data="{ menu: null }" x-on:keydown.escape.window="menu = null">
+        @if ($pedidoId || $cotizacionId)
+          <span class="caja-cargado">
+            <span class="badge badge-success">{{ $pedidoId ? 'Cobrando pedido' : 'Cobrando cotización' }}</span>
+            <strong>{{ $pedidoId ? $pedidoEtiqueta : $cotizacionEtiqueta }}</strong>
+            <button type="button" class="caja-mini" wire:click="{{ $pedidoId ? 'soltarPedido' : 'limpiarCarrito' }}">Soltar</button>
+          </span>
         @endif
-
-        {{-- Halar cotización --}}
-        <div class="card">
-          @if ($cotizacionId)
-            <div class="flex items-center justify-between flex-wrap gap-2">
-              <div><span class="badge badge-success">Cobrando cotización</span> <strong>{{ $cotizacionEtiqueta }}</strong></div>
-              <button type="button" class="btn btn-secondary" wire:click="limpiarCarrito">Soltar</button>
+        <span style="flex:1"></span>
+        @if ($this->puedeCobrarPedidos())
+          @php $pedidos = $this->pedidosPendientes(); @endphp
+          <span class="caja-menu" wire:poll.15s>
+            <button type="button" class="caja-mini" title="Pedidos en espera" x-on:click="menu = menu === 'p' ? null : 'p'; $nextTick(() => $refs.bPed?.focus())">
+              <x-filament::icon icon="heroicon-o-clipboard-document-list" class="caja-ic" /> Pedidos
+              @if ($pedidos->isNotEmpty())<span class="caja-cuenta">{{ $pedidos->count() }}</span>@endif
+            </button>
+            <div class="caja-pop" x-show="menu === 'p'" x-cloak x-on:click.outside="if (menu === 'p') menu = null">
+              <input type="text" class="form-input" x-ref="bPed" placeholder="Pedidos en espera: nombre del cliente o número…" wire:model.live.debounce.300ms="busquedaPedido" />
+              <ul class="pos-resultados" style="position:static;margin-top:.4rem;box-shadow:none">
+                @forelse ($pedidos as $pedido)
+                  <li wire:key="pedido-{{ $pedido->id }}">
+                    <button type="button" wire:click="cargarPedido({{ $pedido->id }})" x-on:click="menu = null">
+                      <span><strong>{{ $pedido->nombre_cliente }}</strong> <span class="pos-muted">{{ $pedido->etiquetaNumero() }}</span>
+                        @if ($pedido->cotizacion_id)<span class="badge badge-success">Cotización</span>@endif</span>
+                      <span class="pos-muted">{{ $pedido->detalles_count }} art. · RD$ {{ number_format((float) $pedido->total_estimado, 2) }} · {{ $pedido->vendedor?->name }} · {{ $pedido->created_at->diffForHumans() }}</span>
+                    </button>
+                  </li>
+                @empty
+                  <li class="pos-vacio">{{ $busquedaPedido !== '' ? 'No hay pedidos pendientes con ese nombre.' : 'No hay pedidos en espera.' }}</li>
+                @endforelse
+              </ul>
             </div>
-          @else
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <h3 class="card-title" style="margin:0">Cotización</h3>
-              <input type="text" class="form-input" style="max-width:340px"
-                placeholder="Número o nombre del cliente…" wire:model.live.debounce.300ms="busquedaCotizacion" />
-            </div>
-            @if ($busquedaCotizacion !== '')
-              <ul class="pos-resultados" style="margin-top:.5rem">
+          </span>
+        @endif
+        <span class="caja-menu">
+          <button type="button" class="caja-mini" title="Halar una cotización" x-on:click="menu = menu === 'c' ? null : 'c'; $nextTick(() => $refs.bCot?.focus())">
+            <x-filament::icon icon="heroicon-o-document-text" class="caja-ic" /> Cotización
+          </button>
+          <div class="caja-pop" x-show="menu === 'c'" x-cloak x-on:click.outside="if (menu === 'c') menu = null">
+            <input type="text" class="form-input" x-ref="bCot" placeholder="Número o nombre del cliente…" wire:model.live.debounce.300ms="busquedaCotizacion" />
+            <ul class="pos-resultados" style="position:static;margin-top:.4rem;box-shadow:none">
+              @if ($busquedaCotizacion === '')
+                <li class="pos-vacio">Escriba el número o el nombre del cliente.</li>
+              @else
                 @forelse ($this->cotizacionesBuscadas() as $cot)
                   <li wire:key="cot-{{ $cot->id }}">
-                    <button type="button" wire:click="cargarCotizacion({{ $cot->id }})">
-                      <span>
-                        <strong>{{ $cot->numero }}</strong>
-                        <span class="pos-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
-                        @if ($cot->vencida())<span class="badge badge-danger">Vencida</span>@endif
-                      </span>
+                    <button type="button" wire:click="cargarCotizacion({{ $cot->id }})" x-on:click="menu = null">
+                      <span><strong>{{ $cot->numero }}</strong> <span class="pos-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
+                        @if ($cot->vencida())<span class="badge badge-danger">Vencida</span>@endif</span>
                       <span class="pos-muted">RD$ {{ number_format((float) $cot->total, 2) }} · {{ $cot->fecha->format('d/m/Y') }}</span>
                     </button>
                   </li>
                 @empty
                   <li class="pos-vacio">No hay cotizaciones abiertas con eso.</li>
                 @endforelse
-              </ul>
-            @endif
-          @endif
-        </div>
-
+              @endif
+            </ul>
+          </div>
+        </span>
+        {{ $this->movimientoCajaAction }}
+      </div>
+      <style>
+        .caja-barra { display: flex; align-items: center; gap: .4rem; margin-bottom: .5rem; flex-wrap: wrap; }
+        .caja-cargado { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
+        .caja-mini { display: inline-flex; align-items: center; gap: .35rem; height: 32px; padding: 0 .65rem; border: 1px solid #E5E7EB;
+          border-radius: 8px; background: #fff; font-size: .8rem; font-weight: 600; color: #374151; white-space: nowrap; cursor: pointer; }
+        .caja-mini:hover { border-color: var(--primary-600); color: var(--primary-700); }
+        .caja-ic { width: 16px; height: 16px; }
+        .caja-cuenta { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--primary-600); color: #fff; font-size: .7rem; font-weight: 800; }
+        .caja-menu { position: relative; }
+        .caja-pop { position: absolute; z-index: 30; top: 38px; right: 0; width: min(440px, 90vw); max-height: 60vh; overflow-y: auto;
+          background: #fff; border: 1px solid #E5E7EB; border-radius: 12px; box-shadow: 0 18px 40px rgba(15,23,42,.18); padding: .5rem; }
+        .caja-barra .fi-btn { height: 32px; font-size: .8rem; }
+      </style>
+      <div class="pos-grid">
+      <div class="pos-main">
         {{-- Fila superior compacta: buscar cliente + buscar producto, solo sobre el carrito --}}
         <div class="pos-top-row">
           <div class="card pos-buscador-compacto">

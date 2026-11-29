@@ -17,6 +17,15 @@
     .pos-screen .vx-alerta { color: #B91C1C; font-size: .85rem; }
 
     .pos-screen .vx-barra { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; font-size: .85rem; }
+    .pos-screen .vx-mini { display: inline-flex; align-items: center; gap: .35rem; height: 32px; padding: 0 .65rem; border: 1px solid #E5E7EB;
+      border-radius: 8px; background: #fff; font-size: .8rem; font-weight: 600; color: #374151; white-space: nowrap; cursor: pointer; }
+    .pos-screen .vx-mini:hover { border-color: var(--primary-600); color: var(--primary-700); }
+    .pos-screen .vx-mini-ic { width: 16px; height: 16px; }
+    .pos-screen .vx-ayuda { cursor: help; color: #9CA3AF; }
+    .pos-screen .vx-cuenta { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--primary-600); color: #fff; font-size: .7rem; font-weight: 800; }
+    .pos-screen .vx-menu { position: relative; }
+    .pos-screen .vx-pop { position: absolute; z-index: 30; top: 38px; left: auto; right: 0; width: min(440px, 90vw); }
+    .pos-screen .vx-barra .fi-btn { height: 32px; font-size: .8rem; }
     .pos-screen .vx-barra .vx-atajos { margin-left: auto; display: flex; flex-wrap: wrap; gap: .6rem; color: #6B7280; }
 
     .pos-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: .75rem; align-items: start; }
@@ -85,6 +94,7 @@
     class="pos-screen"
     x-data="{
       modalCobro: false,
+      menu: null,
       hlProducto: -1,
       hlCliente: -1,
       moverHl(lista, delta) {
@@ -111,10 +121,11 @@
     x-on:producto-escaneado.window="hlProducto = -1; enfocar('buscadorProducto')"
     x-on:keydown.window="
       const k = $event.key;
-      if (k === 'Escape') { if (modalCobro) { modalCobro = false; enfocar('buscadorProducto'); } return; }
+      if (k === 'Escape') { if (modalCobro || menu) { modalCobro = false; menu = null; enfocar('buscadorProducto'); } return; }
       if (modalCobro) { if (k === 'F12' || (k === 'Enter' && $event.target.tagName !== 'BUTTON')) { $event.preventDefault(); confirmar(); } return; }
-      const mapa = { F2: 'buscadorProducto', F3: 'buscadorPedido', F4: 'buscadorCliente', F6: 'buscadorCotizacion', F7: 'tipoComprobante' };
-      if (mapa[k]) { $event.preventDefault(); enfocar(mapa[k]); }
+      if (k === 'F3' || k === 'F6') { $event.preventDefault(); menu = k === 'F3' ? 'pedidos' : 'cotizacion'; enfocar(k === 'F3' ? 'buscadorPedido' : 'buscadorCotizacion'); return; }
+      const mapa = { F2: 'buscadorProducto', F4: 'buscadorCliente', F7: 'tipoComprobante' };
+      if (mapa[k]) { $event.preventDefault(); menu = null; enfocar(mapa[k]); }
       if (k === 'F12') { $event.preventDefault(); abrirCobro(); }
     "
   >
@@ -135,22 +146,68 @@
         $articulos = collect($carrito)->sum(fn ($l) => ($l['tipo_venta'] ?? null) === 'pesado' ? 1 : (float) $l['cantidad']);
       @endphp
 
-      {{-- Barra de estado: caja + atajos (el cierre se hace desde Arqueos de Caja) --}}
-      <div class="vx-card vx-barra pos-estado-caja" style="padding:.55rem 1rem">
+      {{-- Barra de la caja: estado a la izquierda; pedidos, cotización y efectivo a la derecha en
+           botones pequeños con su menú (la pantalla de cobro queda solo con lo necesario). --}}
+      <div class="vx-card vx-barra pos-estado-caja" style="padding:.45rem .75rem">
         <span class="vx-badge vx-badge-ok">Caja abierta</span>
-        <span class="vx-muted">
-          {{ $arqueo->user?->name ?? 'Usuario' }} · desde {{ $arqueo->abierto_en->format('d/m/Y H:i') }} ·
-          fondo RD$ {{ number_format((float) $arqueo->fondo_inicial, 2) }}
+        <span class="vx-muted" style="font-size:.8rem">
+          {{ $arqueo->user?->name ?? 'Usuario' }} · desde {{ $arqueo->abierto_en->format('d/m h:i A') }}
         </span>
-        <span class="vx-atajos">
-          <span><kbd>F2</kbd> Producto</span>
-          @if ($this->puedeCobrarPedidos())<span><kbd>F3</kbd> Pedidos</span>@endif
-          <span><kbd>F4</kbd> Cliente</span>
-          <span><kbd>F6</kbd> Cotización</span>
-          <span><kbd>F7</kbd> Comprobante</span>
-          <span><kbd>F12</kbd> Cobrar</span>
+        <span class="vx-atajos" style="gap:.4rem;align-items:center">
+          @if ($this->puedeCobrarPedidos())
+            @php $pedidos = $this->pedidosPendientes(); @endphp
+            <span class="vx-menu" wire:poll.15s>
+              <button type="button" class="vx-mini" x-on:click="menu = menu === 'pedidos' ? null : 'pedidos'; enfocar('buscadorPedido')" title="Pedidos en espera (F3)">
+                <x-filament::icon icon="heroicon-o-clipboard-document-list" class="vx-mini-ic" /> Pedidos
+                @if ($pedidos->isNotEmpty())<span class="vx-cuenta">{{ $pedidos->count() }}</span>@endif
+              </button>
+              <div class="vx-lista vx-pop" x-show="menu === 'pedidos'" x-cloak x-on:click.outside="if (menu === 'pedidos') menu = null">
+                <input type="text" class="form-input" x-ref="buscadorPedido" placeholder="¿A nombre de quién? Nombre o número…" wire:model.live.debounce.300ms="busquedaPedido" style="margin-bottom:.3rem" />
+                <ul>
+                  @forelse ($pedidos as $pedido)
+                    <li wire:key="pedido-{{ $pedido->id }}">
+                      <button type="button" wire:click="cargarPedido({{ $pedido->id }})" x-on:click="menu = null">
+                        <span><strong>{{ $pedido->nombre_cliente }}</strong> <span class="vx-muted">{{ $pedido->etiquetaNumero() }}</span></span>
+                        <span class="vx-muted" style="font-size:.8rem">{{ $pedido->detalles_count }} art. · RD$ {{ number_format((float) $pedido->total_estimado, 2) }} · {{ $pedido->vendedor?->name }}</span>
+                      </button>
+                    </li>
+                  @empty
+                    <li class="vx-muted" style="padding:.6rem">No hay pedidos pendientes{{ $busquedaPedido !== '' ? ' con ese nombre' : '' }}.</li>
+                  @endforelse
+                </ul>
+              </div>
+            </span>
+          @endif
+          <span class="vx-menu">
+            <button type="button" class="vx-mini" x-on:click="menu = menu === 'cotizacion' ? null : 'cotizacion'; enfocar('buscadorCotizacion')" title="Halar una cotización (F6)">
+              <x-filament::icon icon="heroicon-o-document-text" class="vx-mini-ic" /> Cotización
+            </button>
+            <div class="vx-lista vx-pop" x-show="menu === 'cotizacion'" x-cloak x-on:click.outside="if (menu === 'cotizacion') menu = null">
+              <input type="text" class="form-input" x-ref="buscadorCotizacion" placeholder="Número (COT-00012 o 12) o cliente…" wire:model.live.debounce.300ms="busquedaCotizacion" style="margin-bottom:.3rem" />
+              <ul>
+                @if ($busquedaCotizacion === '')
+                  <li class="vx-muted" style="padding:.6rem">Escriba el número o el nombre del cliente.</li>
+                @else
+                  @forelse ($this->cotizacionesBuscadas() as $cot)
+                    <li wire:key="cot-{{ $cot->id }}">
+                      <button type="button" wire:click="cargarCotizacion({{ $cot->id }})" x-on:click="menu = null">
+                        <span><strong>{{ $cot->numero }}</strong> <span class="vx-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
+                          @if ($cot->vencida())<span class="vx-badge vx-badge-mal">Vencida</span>@endif</span>
+                        <span class="vx-muted" style="font-size:.8rem">RD$ {{ number_format((float) $cot->total, 2) }}</span>
+                      </button>
+                    </li>
+                  @empty
+                    <li class="vx-muted" style="padding:.6rem">No hay cotizaciones abiertas con eso.</li>
+                  @endforelse
+                @endif
+              </ul>
+            </div>
+          </span>
+          {{ $this->movimientoCajaAction }}
+          <span class="vx-mini vx-ayuda" title="F2 producto · F3 pedidos · F4 cliente · F6 cotización · F7 comprobante · F12 cobrar · Esc cerrar">
+            <x-filament::icon icon="heroicon-o-command-line" class="vx-mini-ic" /> Atajos
+          </span>
         </span>
-        {{ $this->movimientoCajaAction }}
       </div>
 
       <div class="pos-grid">
@@ -208,78 +265,16 @@
             @endif
           </div>
 
-          {{-- Pedidos a caja (enviados por el vendedor de piso a nombre del cliente) --}}
-          @if ($this->puedeCobrarPedidos())
-            <div class="vx-card">
-              @if ($pedidoId)
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap">
-                  <span><span class="vx-badge vx-badge-ok">Cobrando pedido</span> <strong>{{ $pedidoEtiqueta }}</strong></span>
-                  <button type="button" class="vx-opcion" wire:click="soltarPedido">Soltar pedido</button>
-                </div>
-              @else
-                @php $pedidos = $this->pedidosPendientes(); @endphp
-                <div class="vx-titulo">
-                  <span>Pedidos en espera @if ($pedidos->isNotEmpty())<span class="vx-badge vx-badge-ok">{{ $pedidos->count() }}</span>@endif</span>
-                  <kbd>F3</kbd>
-                </div>
-                <input type="text" class="form-input" x-ref="buscadorPedido"
-                  placeholder="¿A nombre de quién? Nombre o número del pedido…"
-                  wire:model.live.debounce.300ms="busquedaPedido" />
-                @if ($pedidos->isNotEmpty())
-                  <ul wire:poll.15s style="margin-top:.4rem;display:grid;gap:.3rem">
-                    @foreach ($pedidos as $pedido)
-                      <li wire:key="pedido-{{ $pedido->id }}">
-                        <button type="button" class="vx-opcion" style="width:100%;display:flex;justify-content:space-between;text-align:left" wire:click="cargarPedido({{ $pedido->id }})">
-                          <span><strong>{{ $pedido->nombre_cliente }}</strong> <span class="vx-muted">{{ $pedido->etiquetaNumero() }}</span></span>
-                          <span class="vx-muted" style="font-weight:500">
-                            {{ $pedido->detalles_count }} art. · RD$ {{ number_format((float) $pedido->total_estimado, 2) }}
-                            · {{ $pedido->vendedor?->name }} · {{ $pedido->created_at->diffForHumans() }}
-                          </span>
-                        </button>
-                      </li>
-                    @endforeach
-                  </ul>
-                @elseif ($busquedaPedido !== '')
-                  <p class="vx-muted" style="margin-top:.4rem">No hay pedidos pendientes con ese nombre.</p>
-                @endif
-              @endif
+          {{-- Pedido o cotización cargados (se buscan con los botones de la barra de arriba) --}}
+          @if ($pedidoId || $cotizacionId)
+            <div class="vx-card" style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.5rem .9rem">
+              <span>
+                <span class="vx-badge vx-badge-ok">{{ $pedidoId ? 'Cobrando pedido' : 'Cobrando cotización' }}</span>
+                <strong>{{ $pedidoId ? $pedidoEtiqueta : $cotizacionEtiqueta }}</strong>
+              </span>
+              <button type="button" class="vx-opcion" wire:click="{{ $pedidoId ? 'soltarPedido' : 'limpiarCarrito' }}">Soltar</button>
             </div>
           @endif
-
-          {{-- Halar cotización: si el cliente vuelve, se carga todo tal cual se cotizó --}}
-          <div class="vx-card">
-            @if ($cotizacionId)
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap">
-                <span><span class="vx-badge vx-badge-ok">Cobrando cotización</span> <strong>{{ $cotizacionEtiqueta }}</strong></span>
-                <button type="button" class="vx-opcion" wire:click="limpiarCarrito">Soltar</button>
-              </div>
-            @else
-              <div class="vx-titulo"><span>Cotización</span><kbd>F6</kbd></div>
-              <div style="position:relative">
-                <input type="text" class="form-input" x-ref="buscadorCotizacion"
-                  placeholder="Número (COT-00012 o 12) o nombre del cliente…"
-                  wire:model.live.debounce.300ms="busquedaCotizacion" />
-                @if ($busquedaCotizacion !== '')
-                  <ul class="vx-lista" style="top:46px">
-                    @forelse ($this->cotizacionesBuscadas() as $cot)
-                      <li wire:key="cot-{{ $cot->id }}">
-                        <button type="button" wire:click="cargarCotizacion({{ $cot->id }})">
-                          <span>
-                            <strong>{{ $cot->numero }}</strong>
-                            <span class="vx-muted">{{ $cot->cliente?->nombre ?? 'Cliente general' }}</span>
-                            @if ($cot->vencida())<span class="vx-badge vx-badge-mal">Vencida</span>@endif
-                          </span>
-                          <span class="vx-muted">RD$ {{ number_format((float) $cot->total, 2) }} · {{ $cot->fecha->format('d/m/Y') }}</span>
-                        </button>
-                      </li>
-                    @empty
-                      <li class="vx-muted" style="padding:.7rem">No hay cotizaciones abiertas con eso.</li>
-                    @endforelse
-                  </ul>
-                @endif
-              </div>
-            @endif
-          </div>
 
           {{-- Carrito --}}
           <div class="vx-card vx-carrito">

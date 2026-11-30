@@ -138,19 +138,27 @@
     .pt-resultados { position: absolute; top: 56px; left: 0; right: 0; z-index: 5; max-height: 50vh; overflow-y: auto;
       background: var(--pt-card); border: 1px solid var(--pt-borde); border-radius: 12px; padding: .4rem; box-shadow: 0 16px 40px rgba(0,0,0,.5); }
     .pt-resultados button { width: 100%; display: flex; justify-content: space-between; gap: .5rem; text-align: left; margin-bottom: .3rem; padding: 0 .8rem; background: var(--pt-card-2); }
-    .pt-categorias { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .25rem; flex-shrink: 0; }
-    .pt-categorias button { padding: 0 1rem; white-space: nowrap; }
+    .pt-categorias { display: flex; gap: .5rem; overflow-x: auto; flex-shrink: 0; scrollbar-width: none; }
+    .pt-categorias::-webkit-scrollbar { display: none; }
+    .pt-categorias button { flex: 0 0 auto; padding: 0 1rem; white-space: nowrap; min-height: 44px !important; }
     .pt-productos { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-      grid-auto-rows: minmax(88px, auto); gap: .5rem; align-content: start; }
+      grid-auto-rows: 96px; gap: .5rem; align-content: start; }
     .pt-productos button { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left;
-      padding: .6rem; background: var(--pt-card); font-weight: 600; font-size: .95rem; line-height: 1.2; }
-    .pt-productos .pt-precio { color: var(--pt-exito); font-variant-numeric: tabular-nums; font-size: 1rem; }
-    .pt-productos .pt-prod-img { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; align-self: center; }
-    .pt-teclado-ctn { flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; }
+      padding: .55rem .6rem; background: var(--pt-card); font-weight: 600; font-size: .9rem; line-height: 1.2; overflow: hidden; }
+    /* Nombre en máximo 3 líneas para que el precio siempre se vea. */
+    .pt-productos .pt-nombre { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .pt-productos button:has(.pt-prod-img) .pt-nombre { -webkit-line-clamp: 1; }
+    .pt-productos .pt-precio { color: var(--pt-exito); font-variant-numeric: tabular-nums; font-size: 1rem; flex-shrink: 0; white-space: nowrap; }
+    .pt-productos .pt-nombre { flex-shrink: 1; min-height: 0; }
+    .pt-productos .pt-prod-img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; align-self: center; }
+    .pt-teclado-ctn { flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: .5rem; }
+    .pt-teclado-ctn button { min-height: 44px !important; }
+    .pt-rapidos { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin-top: .4rem; }
     .pt-display-buffer { min-height: 48px; display: flex; align-items: center; justify-content: flex-end; padding: 0 .9rem;
       background: var(--pt-bg); border: 1px solid var(--pt-borde); border-radius: 10px; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
     .pt-teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
-    .pt-teclado button { font-size: 1.4rem; }
+    .pt-teclado button { font-size: 1.3rem; }
+    .pt-teclado-ctn .pt-teclado { grid-template-columns: repeat(4, 1fr); }
     .pt-modos { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin: .4rem 0; }
 
     .pt-modal-fondo { position: fixed; inset: 0; z-index: 40; background: rgba(2, 6, 23, .8); display: grid; place-items: center; padding: 1rem; }
@@ -161,6 +169,20 @@
     .pt-opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; }
     .pt-opciones button { padding: .5rem; font-size: .95rem; }
     .pt-billetes { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin-top: .5rem; }
+
+    /* Pantallas bajitas (laptop 1366×768 con barra del navegador, tablets acostadas). */
+    @media (max-height: 720px) {
+      .pt-teclado-ctn button { min-height: 38px !important; font-size: 1.05rem; }
+      .pt-teclado-ctn .pt-display-buffer { min-height: 38px; font-size: 1.25rem; }
+      .pt-teclado, .pt-rapidos { gap: .3rem; }
+      .pt-rapidos, .pt-teclado-ctn > div > button { margin-top: .3rem !important; }
+      .pt-productos { grid-auto-rows: 86px; }
+      .pt-productos button { font-size: .82rem !important; padding: .45rem .55rem !important; }
+      .pt-productos .pt-precio { font-size: .9rem; white-space: nowrap; }
+      .pt-productos .pt-nombre { -webkit-line-clamp: 2; }
+      .pt-header { padding: .35rem .6rem; }
+      .pt-header > button:not(.pt-chip), .pt-header > a, .pt-header .pt-chip { min-height: 40px !important; }
+    }
 
     @media (max-width: 1023px) {
       .pt-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -436,7 +458,7 @@
               @if ($producto['imagen'])
                 <img src="{{ Storage::disk('public')->url($producto['imagen']) }}" alt="" class="pt-prod-img" />
               @endif
-              <span>{{ $producto['nombre'] }}</span>
+              <span class="pt-nombre">{{ $producto['nombre'] }}</span>
               <span class="pt-precio">
                 {{ $producto['precio_texto'] }}
                 @if ($producto['pesado']) <span class="pt-muted" style="font-size:.75rem">⚖</span> @endif
@@ -446,28 +468,24 @@
           @endforeach
         </div>
 
-        <div class="pt-teclado-ctn">
+        <div class="pt-teclado-ctn" title="Cantidad: teclea el número y toca el producto (o el peso; con RD$, el monto en pesos). Para corregir una línea: selecciónala, teclea y pulsa ⏎.">
           <div>
             <div class="pt-display-buffer" x-text="(porMonto ? 'RD$ ' : '') + (buffer || '0')"></div>
-            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;margin-top:.4rem">
+            <div class="pt-rapidos">
               <button type="button" x-on:click="buffer = '0.25'; porMonto = false" title="Cuarto de libra">¼</button>
               <button type="button" x-on:click="buffer = '0.5'; porMonto = false" title="Media libra">½</button>
-              <button type="button" x-on:click="buffer = '1'; porMonto = false">1</button>
+              <button type="button" x-on:click="borrar()">C</button>
               <button type="button" x-on:click="porMonto = !porMonto" x-bind:class="porMonto && 'pt-primario'" title="Vender por monto: teclea los pesos y toca el producto">RD$</button>
             </div>
-            <p class="pt-muted" style="font-size:.85rem;line-height:1.35;margin-top:.5rem">
-              <strong style="color:var(--pt-texto)">Cantidad:</strong> teclea el número y toca el producto
-              (o el peso, si es pesado; con RD$, el monto en pesos). Para corregir una línea: selecciónala, teclea y pulsa ⏎.
-            </p>
+            <button type="button" class="pt-primario" style="width:100%;margin-top:.4rem" x-on:click="aplicar()" x-bind:disabled="$wire.lineaSeleccionada === null || buffer === ''">⏎ Cambiar línea</button>
           </div>
           <div class="pt-teclado">
-            @foreach (['1', '2', '3', '4', '5', '6', '7', '8', '9'] as $t)
+            @foreach (['7', '8', '9', '4', '5', '6', '1', '2', '3'] as $i => $t)
               <button type="button" x-on:click="tecla('{{ $t }}')">{{ $t }}</button>
+              @if ($i === 2)<button type="button" x-on:click="tecla('0')">0</button>@endif
+              @if ($i === 5)<button type="button" x-on:click="tecla('.')">.</button>@endif
+              @if ($i === 8)<button type="button" x-on:click="buffer = buffer.slice(0, -1)" aria-label="Borrar uno">⌫</button>@endif
             @endforeach
-            <button type="button" x-on:click="borrar()">C</button>
-            <button type="button" x-on:click="tecla('0')">0</button>
-            <button type="button" class="pt-primario" x-on:click="aplicar()" x-bind:disabled="$wire.lineaSeleccionada === null || buffer === ''">⏎</button>
-            <button type="button" x-on:click="tecla('.')" style="grid-column: span 3">.</button>
           </div>
         </div>
       </section>

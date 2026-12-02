@@ -137,6 +137,17 @@ base, lista activa y de la misma empresa) → precio de la presentación → pre
 - Sin sesión, las rutas con `auth` redirigen al login del panel (`redirectGuestsTo` en
   `bootstrap/app.php`); la app no tiene ruta `login`.
 
+### Impresión sin diálogo
+
+Impresoras (`TipoConexionImpresora`): NAVEGADOR (abre el ticket, diálogo), RED (el servidor manda
+ESC/POS al IP:9100; solo si el servidor ve la impresora) y AGENTE (USB/compartida en la PC de la
+caja). AGENTE: `ImpresionService::imprimirTicket()` devuelve `modo=agente` con los bytes
+(`bytesTicket()`, base64) y el POS despacha `imprimir-agente`; el hook
+`filament/hooks/agente-impresion.blade.php` los manda a `http://127.0.0.1:17777/imprimir` y, si el
+agente no responde, abre el ticket. El agente es `agente-impresion/` (Go, `VendixImpresora.exe`,
+`instalar.bat`): solo escucha en 127.0.0.1, acepta solo los orígenes de su `agente.json` y
+escribe RAW por winspool. `impresoras.nombre_sistema` = nombre en Windows (vacío = predeterminada).
+
 ### Caja: entradas/salidas y cierre
 
 `ArqueoCajaService::resumen()` es el único cálculo de totales del turno (cierre, PDF Z/X y tope de

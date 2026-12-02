@@ -578,9 +578,15 @@ class VentaResource extends Resource
             ->icon('heroicon-o-printer')
             ->color('gray')
             ->visible(fn (): bool => auth()->user()?->can('ventas.imprimir') ?? false)
-            ->action(function (Venta $record): void {
+            ->action(function (Venta $record, $livewire): void {
                 $impresora = app(ImpresionService::class)->resolverImpresora(ModuloImpresion::FACTURACION, auth()->user());
                 $resultado = app(ImpresionService::class)->imprimirTicket($record, $impresora);
+
+                if ($resultado['modo'] === 'agente') {
+                    $livewire->dispatch('imprimir-agente', ...[...$resultado['agente'], 'url' => $resultado['url']]);
+
+                    return;
+                }
 
                 if ($resultado['modo'] !== 'red') {
                     return;
@@ -600,7 +606,7 @@ class VentaResource extends Resource
                 $usuario = auth()->user();
                 $impresora = once(fn () => app(ImpresionService::class)->resolverImpresora(ModuloImpresion::FACTURACION, $usuario));
 
-                return $impresora?->esDeRed()
+                return $impresora?->imprimeDirecto()
                     ? null
                     : app(ImpresionService::class)->urlTicket($record, $impresora?->ancho_papel ?? AnchoPapel::MM80);
             }, shouldOpenInNewTab: true);

@@ -1355,6 +1355,22 @@ class PuntoDeVenta extends Page
             ->url(route('ventas.pdf', $venta), shouldOpenInNewTab: true)
             ->button();
 
+        if ($resultado['modo'] === 'agente') {
+            // El navegador se lo pasa al agente local; si no responde, abre el ticket.
+            $this->dispatch('imprimir-agente', ...[...$resultado['agente'], 'url' => $resultado['url']]);
+
+            Notification::make()
+                ->title("Venta {$venta->ncf} registrada")
+                ->success()
+                ->actions([
+                    Action::make('ticket')->label('Ticket en pantalla')->url($resultado['url'], shouldOpenInNewTab: true)->button(),
+                    $accionComprobante,
+                ])
+                ->send();
+
+            return;
+        }
+
         if ($resultado['modo'] === 'navegador') {
             $this->dispatch('abrir-ticket', url: $resultado['url']);
 

@@ -102,6 +102,32 @@ class PuntoDeVentaImpresionTest extends TestCase
             });
     }
 
+    public function test_cobrar_con_impresora_de_agente_local_manda_los_bytes_al_navegador_sin_abrir_ticket(): void
+    {
+        Impresora::create([
+            'nombre' => 'Caja USB',
+            'tipo_conexion' => TipoConexionImpresora::AGENTE,
+            'nombre_sistema' => 'POS-80C',
+            'modulo' => ModuloImpresion::FACTURACION,
+            'predeterminada' => true,
+        ]);
+
+        $this->habilitarSecuenciaNcfDeConsumo();
+        $producto = $this->producto();
+
+        Livewire::actingAs($this->vendedor())
+            ->test(PuntoDeVenta::class)
+            ->call('agregarProducto', $producto->id)
+            ->call('abrirCaja', '500.00')
+            ->call('cobrar')
+            ->assertNotDispatched('abrir-ticket')
+            ->assertDispatched('imprimir-agente', function (string $name, array $params) {
+                return $params['impresora'] === 'POS-80C'
+                    && str_starts_with(base64_decode($params['datos']), "\x1b@")
+                    && str_contains($params['url'], '/ticket');
+            });
+    }
+
     public function test_cobrar_con_impresora_red_inalcanzable_no_revierte_la_venta_y_notifica_el_error(): void
     {
         Impresora::create([

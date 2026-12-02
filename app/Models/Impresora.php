@@ -22,7 +22,7 @@ class Impresora extends Model
 
     protected $fillable = [
         'empresa_id', 'nombre', 'descripcion', 'tipo_conexion', 'ip', 'puerto',
-        'ancho_papel', 'modulo', 'predeterminada', 'activa',
+        'ancho_papel', 'modulo', 'predeterminada', 'activa', 'nombre_sistema',
     ];
 
     // Reflejan los defaults de la columna en la migración: sin esto, un Impresora::create() que
@@ -56,6 +56,17 @@ class Impresora extends Model
     public function scopePorModulo(Builder $query, ModuloImpresion $modulo): Builder
     {
         return $query->where('modulo', $modulo);
+    }
+
+    public function esDeAgente(): bool
+    {
+        return $this->tipo_conexion === TipoConexionImpresora::AGENTE;
+    }
+
+    /** No necesita diálogo del navegador (red o agente local). */
+    public function imprimeDirecto(): bool
+    {
+        return $this->esDeRed() || $this->esDeAgente();
     }
 
     public function esDeRed(): bool

@@ -122,6 +122,29 @@ class ImpresionServiceTest extends TestCase
         $this->assertStringContainsString('ancho=80', $resultado['url']);
     }
 
+    public function test_imprimir_ticket_con_agente_local_devuelve_los_bytes_escpos_y_la_url_de_respaldo(): void
+    {
+        $venta = $this->crearVenta();
+        $impresora = Impresora::create([
+            'nombre' => 'Caja USB',
+            'tipo_conexion' => TipoConexionImpresora::AGENTE,
+            'nombre_sistema' => 'POS-80C',
+            'modulo' => ModuloImpresion::FACTURACION,
+        ]);
+
+        $r = app(ImpresionService::class)->imprimirTicket($venta, $impresora);
+
+        $this->assertSame('agente', $r['modo']);
+        $this->assertSame('POS-80C', $r['agente']['impresora']);
+        $this->assertStringContainsString("/ventas/{$venta->id}/ticket", $r['url']);
+        $bytes = base64_decode($r['agente']['datos'], true);
+        $this->assertNotFalse($bytes);
+        $this->assertStringStartsWith("\x1b@", $bytes);          // ESC @ (inicializar)
+        $this->assertStringContainsString('E320000000050', $bytes);
+        $this->assertStringContainsString("\x1dV", $bytes);       // GS V (corte)
+        $this->assertTrue($impresora->imprimeDirecto());
+    }
+
     public function test_imprimir_ticket_navegador_respeta_el_ancho_de_la_impresora(): void
     {
         $venta = $this->crearVenta();

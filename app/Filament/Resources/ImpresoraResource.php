@@ -85,6 +85,12 @@ class ImpresoraResource extends Resource
                     ->required()
                     ->native(false),
 
+                TextInput::make('nombre_sistema')
+                    ->label('Nombre de la impresora en Windows')
+                    ->placeholder('Vacío = la predeterminada de esa PC')
+                    ->helperText('Tal como sale en Configuración → Impresoras de la PC de la caja (o en la página del agente). Requiere el agente de impresión instalado en esa PC.')
+                    ->maxLength(150)
+                    ->visible(fn (Get $get) => $get('tipo_conexion') === TipoConexionImpresora::AGENTE->value),
                 TextInput::make('ip')
                     ->label('Dirección IP')
                     ->ip()
@@ -135,7 +141,11 @@ class ImpresoraResource extends Resource
 
                 TextColumn::make('destino')
                     ->label('Destino')
-                    ->getStateUsing(fn (Impresora $record) => $record->esDeRed() ? "{$record->ip}:{$record->puerto}" : 'Navegador')
+                    ->getStateUsing(fn (Impresora $record) => match (true) {
+                        $record->esDeRed() => "{$record->ip}:{$record->puerto}",
+                        $record->esDeAgente() => 'Agente: '.($record->nombre_sistema ?: 'predeterminada'),
+                        default => 'Navegador',
+                    })
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('ancho_papel')
@@ -175,8 +185,8 @@ class ImpresoraResource extends Resource
                     ->label('Probar impresión')
                     ->icon(Heroicon::OutlinedPrinter)
                     ->color('gray')
-                    ->action(fn (Impresora $record) => static::probarImpresion($record))
-                    ->url(fn (Impresora $record) => $record->esDeRed()
+                    ->action(fn (Impresora $record, $livewire) => static::probarImpresion($record, $livewire))
+                    ->url(fn (Impresora $record) => $record->imprimeDirecto()
                         ? null
                         : route('impresoras.prueba', $record), shouldOpenInNewTab: true),
             ]);
@@ -186,8 +196,24 @@ class ImpresoraResource extends Resource
      * Solo se ejecuta para impresoras de RED: para NAVEGADOR, la acción usa ->url() (arriba)
      * en vez de ->action(), porque abrir una pestaña es cosa del navegador, no del servidor.
      */
-    protected static function probarImpresion(Impresora $record): void
+    protected static function probarImpresion(Impresora $record, $livewire = null): void
     {
+        if ($record->esDeAgente()) {
+            // El navegador se lo pasa al agente de esta PC; si no responde, avisa allí mismo.
+            $conector = new \Mike42\Escpos\PrintConnectors\DummyPrintConnector;
+            $p = new Printer($conector);
+            $p->setJustification(Printer::JUSTIFY_CENTER);
+            $p->text("Prueba de impresion\n{$record->nombre}\n".now()->format('d/m/Y H:i')."\nAgente local OK\n");
+            $p->feed();
+            $p->cut();
+            $datos = base64_encode($conector->getData());
+            $p->close();
+            $livewire?->dispatch('imprimir-agente', impresora: (string) ($record->nombre_sistema ?? ''), datos: $datos,
+                titulo: 'Vendix prueba', url: route('impresoras.prueba', $record), avisarExito: true);
+
+            return;
+        }
+
         if (! $record->esDeRed()) {
             return;
         }

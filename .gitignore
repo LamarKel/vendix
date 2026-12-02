@@ -21,3 +21,5 @@ yarn-error.log
 /.nova
 /.vscode
 /.zed
+agente-impresion/agente.json
+agente-impresion/agente.log

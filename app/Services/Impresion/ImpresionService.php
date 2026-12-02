@@ -11,6 +11,7 @@ use App\Models\Impresora;
 use App\Models\User;
 use App\Models\Venta;
 use Illuminate\Support\Str;
+use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
 use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
 use Mike42\Escpos\Printer;
 use Throwable;
@@ -54,12 +55,41 @@ class ImpresionService
             return $this->imprimirPorRed($venta, $impresora);
         }
 
+        // Agente local: el servidor arma los bytes y el NAVEGADOR se los pasa al agente de la
+        // PC de la caja (127.0.0.1). Si el agente no responde, el navegador abre `url`.
+        if ($impresora !== null && $impresora->esDeAgente()) {
+            return [
+                'modo' => 'agente',
+                'exito' => true,
+                'error' => null,
+                'url' => $this->urlTicket($venta, $impresora->ancho_papel),
+                'agente' => [
+                    'impresora' => (string) ($impresora->nombre_sistema ?? ''),
+                    'datos' => base64_encode($this->bytesTicket($venta, $impresora->ancho_papel)),
+                    'titulo' => 'Vendix '.($venta->ncf ?: '#'.$venta->id),
+                ],
+            ];
+        }
+
         return [
             'modo' => 'navegador',
             'exito' => true,
             'error' => null,
             'url' => $this->urlTicket($venta, $impresora?->ancho_papel ?? AnchoPapel::MM80),
         ];
+    }
+
+    /** Bytes ESC/POS del ticket (con corte), los mismos que se mandan por red. */
+    public function bytesTicket(Venta $venta, AnchoPapel $anchoPapel): string
+    {
+        $conector = new DummyPrintConnector;
+        $printer = new Printer($conector);
+        $this->escribirTicket($printer, $venta, $anchoPapel);
+        $printer->cut();
+        $datos = $conector->getData();
+        $printer->close();
+
+        return $datos;
     }
 
     public function urlTicket(Venta $venta, AnchoPapel $anchoPapel): string

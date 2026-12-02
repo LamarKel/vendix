@@ -89,6 +89,13 @@ class OrdenCompraResource extends Resource
                                 $oc->id => "{$oc->numero} — {$oc->proveedor->nombre} ({$oc->fecha->format('d/m/Y')}) — RD$ ".number_format((float) $oc->total, 2),
                             ]);
                     })
+                    // Filament v4 valida que la opción elegida exista: sin esto, guardar la OC
+                    // fallaba con "failed to validate the [data.oc_base_id] field".
+                    ->getOptionLabelUsing(function ($value) use ($empresaId): ?string {
+                        $oc = OrdenCompra::where('empresa_id', $empresaId)->with('proveedor')->find($value);
+
+                        return $oc ? "{$oc->numero} — {$oc->proveedor?->nombre}" : null;
+                    })
                     ->live()
                     ->afterStateUpdated(function ($state, callable $set) use ($empresaId) {
                         if (! $state) {

@@ -148,6 +148,16 @@ agente no responde, abre el ticket. El agente es `agente-impresion/` (Go, `Vendi
 `instalar.bat`): solo escucha en 127.0.0.1, acepta solo los orígenes de su `agente.json` y
 escribe RAW por winspool. `impresoras.nombre_sistema` = nombre en Windows (vacío = predeterminada).
 
+### Documentos imprimibles
+
+Los documentos sin PDF propio usan `App\Support\DocumentoImprimible` (requisición/MI, compra,
+devolución a proveedor, conteo, pedido, CxC, CxP, cuadre de delivery, merma) →
+`route('documentos.pdf', [tipo, id])` → vista `documentos/generico` (encabezado de marca, tabla,
+totales, firmas). El controlador verifica empresa y permiso del tipo. `DocumentoImprimible::accion($tipo)`
+da el botón de impresora para tablas y vistas. Se abre solo al despachar una requisición, al hacer
+un movimiento interno y al cuadrar un delivery. Conteo abierto = hoja a ciegas (sin existencia).
+Una vista nueva con documento debe agregar su tipo aquí.
+
 ### Caja: entradas/salidas y cierre
 
 `ArqueoCajaService::resumen()` es el único cálculo de totales del turno (cierre, PDF Z/X y tope de

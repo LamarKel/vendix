@@ -259,6 +259,25 @@ class RequisicionTest extends TestCase
         $this->assertEquals(100, $this->stock($this->loc($this->principal, TipoLocalidad::ALMACENAJE)));
     }
 
+    public function test_el_movimiento_interno_se_imprime_y_solo_lo_ve_su_empresa(): void
+    {
+        $tienda = $this->loc($this->principal, TipoLocalidad::VENTA);
+        $almacen = $this->loc($this->principal, TipoLocalidad::ALMACENAJE);
+        $almacenista = $this->usuario('Almacenista', $this->principal);
+        $mi = $this->svc->moverInterno($this->empresaDefault, $almacenista, $almacen->id, $tienda->id, [['producto_id' => $this->producto->id, 'cantidad' => 5]]);
+
+        $url = \App\Support\DocumentoImprimible::url('requisicion', $mi);
+        $this->actingAs($almacenista)->get($url)->assertOk()->assertHeader('content-type', 'application/pdf');
+
+        $ajeno = \App\Models\User::factory()->create(['empresa_id' => \App\Models\Empresa::factory()->create()->id]);
+        $this->actingAs($ajeno)->get($url)->assertForbidden();
+        $this->actingAs($almacenista)->get('/documentos/no-existe/1/pdf')->assertNotFound();
+
+        $doc = \App\Support\DocumentoImprimible::armar('requisicion', $mi);
+        $this->assertSame('MOVIMIENTO INTERNO', $doc['titulo']);
+        $this->assertSame('5', $doc['filas'][0][2]);
+    }
+
     public function test_movimiento_interno_de_recibo_a_almacen(): void
     {
         $recibo = $this->loc($this->principal, TipoLocalidad::RECEPCION);

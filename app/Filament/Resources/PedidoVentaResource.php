@@ -80,6 +80,7 @@ class PedidoVentaResource extends Resource
                     ->options(collect(EstadoPedidoVenta::cases())->mapWithKeys(fn (EstadoPedidoVenta $e) => [$e->value => $e->etiqueta()])),
             ])
             ->recordActions([
+                \App\Support\DocumentoImprimible::accion('pedido-venta'),
                 Action::make('cancelar')
                     ->label('Cancelar')
                     ->icon('heroicon-o-x-circle')

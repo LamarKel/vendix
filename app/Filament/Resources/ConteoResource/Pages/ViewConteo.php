@@ -63,6 +63,7 @@ class ViewConteo extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            \App\Support\DocumentoImprimible::accion('conteo'),
             Action::make('contar')->label('Contar')->icon('heroicon-o-pencil-square')->color('primary')
                 ->visible(fn () => $this->c()->estado === EstadoConteo::EN_CONTEO && $this->esContador())
                 ->modalHeading('Anota lo que cuentas')

@@ -25,6 +25,7 @@ class ViewCompra extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            \App\Support\DocumentoImprimible::accion('compra'),
             self::revisarPreciosAction(),
 
             Action::make('registrarDevolucion')

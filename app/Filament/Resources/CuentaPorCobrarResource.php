@@ -168,6 +168,7 @@ class CuentaPorCobrarResource extends Resource
                     }),
             ])
             ->recordActions([
+                \App\Support\DocumentoImprimible::accion('cxc'),
                 ViewAction::make(),
 
                 Action::make('registrarPago')

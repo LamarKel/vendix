@@ -194,6 +194,7 @@ class MermaResource extends Resource
                     ),
             ])
             ->recordActions([
+                \App\Support\DocumentoImprimible::accion('merma'),
                 Action::make('anular')
                     ->label('Anular')
                     ->icon('heroicon-o-arrow-uturn-left')

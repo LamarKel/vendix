@@ -157,6 +157,7 @@ class RequisicionResource extends Resource
                     }),
                 SelectFilter::make('tipo')->label('Tipo')->options([Requisicion::TIPO_REQUISICION => 'Requisición', Requisicion::TIPO_MOVIMIENTO => 'Movimiento interno']),
             ])
+            ->recordActions([\App\Support\DocumentoImprimible::accion('requisicion')])
             ->recordUrl(fn (Requisicion $record) => static::getUrl('view', ['record' => $record]));
     }
 

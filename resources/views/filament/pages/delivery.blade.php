@@ -37,7 +37,10 @@
               <div class="dl-nombre">{{ $turno->motorista?->name }}</div>
               <div class="dl-muted">Desde {{ $turno->abierto_en->format('h:i A') }} · {{ $r['entregadas'] }} entregadas · {{ $r['abiertas'] }} pendientes</div>
             </div>
-            {{ ($this->cerrarTurnoAction)(['turno' => $turno->id]) }}
+            <span style="display:flex;gap:.4rem;align-items:center">
+              <a href="{{ \App\Support\DocumentoImprimible::url('delivery', $turno) }}" target="_blank" class="dl-btn" title="Imprimir hoja del motorista" aria-label="Imprimir"><x-filament::icon icon="heroicon-o-printer" style="width:16px;height:16px;display:inline" /></a>
+              {{ ($this->cerrarTurnoAction)(['turno' => $turno->id]) }}
+            </span>
           </div>
           <div class="dl-cifras">
             <div class="dl-cifra"><span class="dl-muted">Fondo</span><b>RD$ {{ number_format((float) $r['fondo'], 2) }}</b></div>
@@ -89,7 +92,7 @@
     <div class="dl-card">
       <h3 style="font-weight:700;margin-bottom:.5rem">Cuadres recientes</h3>
       <table class="dl-tabla">
-        <thead><tr><th>Motorista</th><th>Cerrado</th><th class="dl-num">Entregas</th><th class="dl-num">Debía</th><th class="dl-num">Entregó</th><th class="dl-num">Diferencia</th><th>Recibió</th></tr></thead>
+        <thead><tr><th>Motorista</th><th>Cerrado</th><th class="dl-num">Entregas</th><th class="dl-num">Debía</th><th class="dl-num">Entregó</th><th class="dl-num">Diferencia</th><th>Recibió</th><th></th></tr></thead>
         <tbody>
           @foreach ($cerrados as $t)
             <tr>
@@ -100,6 +103,7 @@
               <td class="dl-num">{{ number_format((float) $t->efectivo_contado, 2) }}</td>
               <td class="dl-num" style="font-weight:700;color:{{ (float) $t->diferencia < 0 ? '#B91C1C' : ((float) $t->diferencia > 0 ? '#047857' : 'inherit') }}">{{ number_format((float) $t->diferencia, 2) }}</td>
               <td>{{ $t->cerradoPor?->name }}</td>
+              <td><a href="{{ \App\Support\DocumentoImprimible::url('delivery', $t) }}" target="_blank" title="Imprimir cuadre" aria-label="Imprimir cuadre"><x-filament::icon icon="heroicon-o-printer" style="width:16px;height:16px" /></a></td>
             </tr>
           @endforeach
         </tbody>

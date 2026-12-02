@@ -355,6 +355,7 @@ class DevolucionCompraResource extends Resource
                     }),
             ])
             ->recordActions([
+                \App\Support\DocumentoImprimible::accion('devolucion-compra'),
                 ViewAction::make(),
 
                 Action::make('anular')

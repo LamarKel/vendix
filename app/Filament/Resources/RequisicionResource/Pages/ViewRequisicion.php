@@ -39,7 +39,7 @@ class ViewRequisicion extends ViewRecord
             && ($localidad === null || app(RequisicionService::class)->esDeSuSucursal($u, $localidad));
     }
 
-    private function ejecutar(Action $action, \Closure $paso, string $exito): void
+    private function ejecutar(Action $action, \Closure $paso, string $exito, bool $imprimir = false): void
     {
         try {
             $paso(app(RequisicionService::class), Filament::getTenant(), auth()->user());
@@ -52,6 +52,11 @@ class ViewRequisicion extends ViewRecord
 
         Notification::make()->title($exito)->success()->send();
         $this->record->refresh();
+
+        if ($imprimir) {
+            // Al despachar sale el reporte para que viaje con la mercancía (se firma al recibir).
+            $this->js('window.open('.json_encode(\App\Support\DocumentoImprimible::url('requisicion', $this->record)).', "_blank")');
+        }
     }
 
     /** Repeater fijo con una fila por línea: cantidad editable + nota. */
@@ -96,6 +101,7 @@ class ViewRequisicion extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            \App\Support\DocumentoImprimible::accion('requisicion'),
             Action::make('aprobar')->label('Aprobar')->icon('heroicon-o-check')->color('success')
                 ->visible(fn () => $this->req()->estado === EstadoRequisicion::PENDIENTE_APROBACION && $this->puede('requisiciones.aprobar'))
                 ->requiresConfirmation()
@@ -114,7 +120,7 @@ class ViewRequisicion extends ViewRecord
                 ->schema([$this->lineas('Despachar', 'cantidad_solicitada')])
                 ->action(function (array $data, Action $action) {
                     [$c, $n] = $this->separar($data);
-                    $this->ejecutar($action, fn ($svc, $emp, $u) => $svc->despachar($this->req(), $emp, $u, $c, $n), 'Despachada: queda en tránsito hasta que la reciban');
+                    $this->ejecutar($action, fn ($svc, $emp, $u) => $svc->despachar($this->req(), $emp, $u, $c, $n), 'Despachada: queda en tránsito hasta que la reciban', imprimir: true);
                 }),
 
             Action::make('recibir')->label('Recibir')->icon('heroicon-o-inbox-arrow-down')->color('success')

@@ -745,6 +745,7 @@ class CompraResource extends Resource
                     }),
             ])
             ->recordActions([
+                \App\Support\DocumentoImprimible::accion('compra'),
                 ViewAction::make(),
 
                 Action::make('anular')

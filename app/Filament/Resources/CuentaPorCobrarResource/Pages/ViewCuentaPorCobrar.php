@@ -11,6 +11,6 @@ class ViewCuentaPorCobrar extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [\App\Support\DocumentoImprimible::accion('cxc')];
     }
 }

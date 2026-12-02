@@ -129,6 +129,7 @@ class ConteoResource extends Resource
                 SelectFilter::make('estado')->label('Estado')
                     ->options(collect(EstadoConteo::cases())->mapWithKeys(fn (EstadoConteo $e) => [$e->value => $e->etiqueta()])),
             ])
+            ->recordActions([\App\Support\DocumentoImprimible::accion('conteo')])
             ->recordUrl(fn (Conteo $record) => static::getUrl('view', ['record' => $record]));
     }
 

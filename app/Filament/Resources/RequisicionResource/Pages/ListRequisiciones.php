@@ -86,6 +86,7 @@ class ListRequisiciones extends ListRecords
                     }
 
                     Notification::make()->title("Movimiento {$r->etiquetaNumero()} registrado")->success()->send();
+                    $this->js('window.open('.json_encode(\App\Support\DocumentoImprimible::url('requisicion', $r)).', "_blank")');
                 }),
         ];
     }

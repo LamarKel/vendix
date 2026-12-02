@@ -219,6 +219,7 @@ class Delivery extends Page
                     return;
                 }
 
+                $this->js('window.open('.json_encode(\App\Support\DocumentoImprimible::url('delivery', $turno)).', "_blank")');
                 $dif = (float) $turno->diferencia;
                 Notification::make()
                     ->title('Delivery cerrado')

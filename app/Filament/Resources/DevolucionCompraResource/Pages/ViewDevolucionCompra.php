@@ -11,6 +11,6 @@ class ViewDevolucionCompra extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [\App\Support\DocumentoImprimible::accion('devolucion-compra')];
     }
 }

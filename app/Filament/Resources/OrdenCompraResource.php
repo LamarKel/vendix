@@ -65,7 +65,8 @@ class OrdenCompraResource extends Resource
         $empresaId = Filament::getTenant()?->id;
 
         return $schema->components([
-            Section::make('Datos generales')->schema([
+            // Arriba los datos (ancho completo) y abajo la tabla de productos, como en Cotizaciones.
+            Section::make('Datos generales')->columnSpanFull()->schema([
                 Select::make('oc_base_id')
                     ->label('Crear desde OC anterior')
                     ->placeholder('Buscar por número, proveedor o fecha...')
@@ -138,15 +139,21 @@ class OrdenCompraResource extends Resource
 
                 Textarea::make('notas')
                     ->label('Notas / Observaciones')
-                    ->rows(2),
-            ])->columns(2),
+                    ->rows(1)
+                    ->columnSpanFull(),
+            ])->columns(4),
 
-            Section::make('Productos')->schema([
+            Section::make('Productos')->columnSpanFull()->schema([
                 Repeater::make('lineas')
-                    ->label('')
+                    ->hiddenLabel()
+                    ->table([
+                        Repeater\TableColumn::make('Producto')->markAsRequired(),
+                        Repeater\TableColumn::make('Cantidad')->markAsRequired()->width('150px'),
+                        Repeater\TableColumn::make('Precio unitario')->markAsRequired()->width('200px'),
+                    ])
                     ->schema([
                         Select::make('producto_id')
-                            ->label('Producto')
+                            ->hiddenLabel()
                             ->options(fn () => Producto::where('empresa_id', $empresaId)
                                 ->where('activo', true)
                                 ->pluck('nombre', 'id'))
@@ -163,20 +170,19 @@ class OrdenCompraResource extends Resource
                             }),
 
                         TextInput::make('cantidad_solicitada')
-                            ->label('Cantidad')
+                            ->hiddenLabel()
                             ->numeric()
                             ->minValue(0.0001)
                             ->default(1)
                             ->required(),
 
                         TextInput::make('precio_unitario')
-                            ->label('Precio unitario')
+                            ->hiddenLabel()
                             ->numeric()
                             ->prefix('RD$')
                             ->minValue(0)
                             ->required(),
                     ])
-                    ->columns(3)
                     ->defaultItems(1)
                     ->addActionLabel('Agregar producto')
                     ->reorderable(false),
@@ -262,7 +268,11 @@ class OrdenCompraResource extends Resource
 
     public static function infolist(Schema $schema): Schema
     {
+        $te = fn (string $c) => \Filament\Infolists\Components\TextEntry::make($c);
+        $col = fn (string $t) => \Filament\Infolists\Components\RepeatableEntry\TableColumn::make($t);
+
         return $schema->components([
+            Section::make('Orden de compra')->columnSpanFull()->columns(4)->schema([
             \Filament\Infolists\Components\TextEntry::make('numero')->label('Número'),
             \Filament\Infolists\Components\TextEntry::make('proveedor.nombre')->label('Proveedor'),
             \Filament\Infolists\Components\TextEntry::make('fecha')->label('Fecha')->date('d/m/Y'),
@@ -279,18 +289,23 @@ class OrdenCompraResource extends Resource
             \Filament\Infolists\Components\TextEntry::make('aprobadoPor.name')->label('Aprobada por')->placeholder('—'),
             \Filament\Infolists\Components\TextEntry::make('aprobado_en')->label('Fecha aprobación')->dateTime('d/m/Y H:i')->placeholder('—'),
             \Filament\Infolists\Components\TextEntry::make('notas')->label('Notas')->placeholder('—')->columnSpanFull(),
+            ]),
 
-            \Filament\Infolists\Components\RepeatableEntry::make('detalles')
-                ->label('Detalle')
-                ->schema([
-                    \Filament\Infolists\Components\TextEntry::make('producto.nombre')->label('Producto'),
-                    \Filament\Infolists\Components\TextEntry::make('cantidad_solicitada')->label('Solicitada'),
-                    \Filament\Infolists\Components\TextEntry::make('cantidad_recibida')->label('Recibida'),
-                    \Filament\Infolists\Components\TextEntry::make('precio_unitario')->label('Precio unit.')->money('DOP'),
-                    \Filament\Infolists\Components\TextEntry::make('itbis')->label('ITBIS')->money('DOP'),
-                    \Filament\Infolists\Components\TextEntry::make('subtotal')->label('Subtotal')->money('DOP'),
-                ])
-                ->columns(6),
+            Section::make('Productos')->columnSpanFull()->schema([
+                \Filament\Infolists\Components\RepeatableEntry::make('detalles')
+                    ->hiddenLabel()
+                    ->table([
+                        $col('Producto'), $col('Solicitada'), $col('Recibida'), $col('Precio unit.'), $col('ITBIS'), $col('Subtotal'),
+                    ])
+                    ->schema([
+                        $te('producto.nombre'),
+                        $te('cantidad_solicitada')->numeric(decimalPlaces: 2),
+                        $te('cantidad_recibida')->numeric(decimalPlaces: 2),
+                        $te('precio_unitario')->money('DOP'),
+                        $te('itbis')->money('DOP'),
+                        $te('subtotal')->money('DOP'),
+                    ]),
+            ]),
         ]);
     }
 

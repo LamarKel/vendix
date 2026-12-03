@@ -158,6 +158,16 @@ da el botón de impresora para tablas y vistas. Se abre solo al despachar una re
 un movimiento interno y al cuadrar un delivery. Conteo abierto = hoja a ciegas (sin existencia).
 Una vista nueva con documento debe agregar su tipo aquí.
 
+### Órdenes de compra: aprobación y correo
+
+BORRADOR → (POR_APROBAR) → ENVIADA. Sin `ordenes_compra.aprobar` solo se puede "Enviar a aprobación"
+(`OrdenCompraService::solicitarAprobacion`); `aprobar()` revalida el permiso. "Aprobar y enviar"
+puede mandarla por correo con el PDF (`App\Mail\OrdenCompraEnviada`, anota `enviada_a/enviada_en`).
+Todo correo de la empresa va por `App\Support\CorreoEmpresa::enviar()`: usa el Gmail de la
+empresa (Datos de la empresa → Correo: `empresa_configuracion.correo_usuario` + `correo_clave`
+cifrada, contraseña de aplicación; host/puerto opcionales, por defecto smtp.gmail.com:587) y, si
+no hay, el MAIL_* del servidor con reply-to al correo de la empresa.
+
 ### Caja: entradas/salidas y cierre
 
 `ArqueoCajaService::resumen()` es el único cálculo de totales del turno (cierre, PDF Z/X y tope de

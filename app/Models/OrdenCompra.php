@@ -20,9 +20,12 @@ class OrdenCompra extends Model
         'empresa_id', 'proveedor_id', 'user_id', 'numero', 'fecha',
         'fecha_esperada', 'notas', 'subtotal', 'itbis', 'total',
         'estado', 'aprobado_por', 'aprobado_en',
+        'solicitada_por', 'solicitada_en', 'enviada_a', 'enviada_en',
     ];
 
     protected $casts = [
+        'solicitada_en' => 'datetime',
+        'enviada_en' => 'datetime',
         'fecha' => 'date',
         'fecha_esperada' => 'date',
         'aprobado_en' => 'datetime',

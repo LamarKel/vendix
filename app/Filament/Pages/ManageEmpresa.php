@@ -87,6 +87,9 @@ class ManageEmpresa extends Page
             'email' => $empresa->email,
             'logo' => $empresa->logo,
             'dgii_api_key' => $config->dgii_api_key,
+            'correo_usuario' => $config->correo_usuario,
+            'correo_host' => $config->correo_host,
+            'correo_puerto' => $config->correo_puerto,
             'dgii_ambiente' => $config->dgii_ambiente->value,
             'dgii_base_url' => $config->dgii_base_url,
             // El certificado y su contraseña nunca vuelven al navegador: el campo de subida
@@ -178,6 +181,34 @@ class ManageEmpresa extends Page
                             ->url()
                             ->requiredWith('dgii_api_key')
                             ->maxLength(255),
+                    ]),
+
+                Section::make('Correo (Gmail) para enviar documentos')
+                    ->description('Las órdenes de compra salen desde este correo y el proveedor te responde aquí. En Gmail: activa la verificación en dos pasos y crea una "contraseña de aplicación" (myaccount.google.com/apppasswords); pega esa clave de 16 letras, no tu contraseña normal.')
+                    ->columnSpanFull()
+                    ->columns(2)
+                    ->collapsible()
+                    ->components([
+                        TextInput::make('correo_usuario')
+                            ->label('Correo Gmail')
+                            ->email()
+                            ->placeholder('tunegocio@gmail.com')
+                            ->requiredWith('correo_clave')
+                            ->maxLength(190),
+                        TextInput::make('correo_clave')
+                            ->label('Contraseña de aplicación')
+                            ->password()
+                            ->revealable()
+                            ->helperText('Se guarda cifrada. Déjala vacía para no cambiarla.')
+                            ->maxLength(100),
+                        TextInput::make('correo_host')
+                            ->label('Servidor SMTP (avanzado)')
+                            ->placeholder('smtp.gmail.com')
+                            ->maxLength(190),
+                        TextInput::make('correo_puerto')
+                            ->label('Puerto (avanzado)')
+                            ->numeric()
+                            ->placeholder('587'),
                     ]),
 
                 Section::make('Certificado digital (.p12)')
@@ -279,7 +310,17 @@ class ManageEmpresa extends Page
                 'dgii_api_key' => $data['dgii_api_key'],
                 'dgii_ambiente' => $data['dgii_ambiente'],
                 'dgii_base_url' => $data['dgii_base_url'],
+                'correo_usuario' => $data['correo_usuario'] ?? null,
+                'correo_host' => $data['correo_host'] ?? null,
+                'correo_puerto' => filled($data['correo_puerto'] ?? null) ? (int) $data['correo_puerto'] : null,
             ];
+            // La clave solo se cambia si escribieron una nueva (los espacios de Google se quitan).
+            if (filled($data['correo_clave'] ?? null)) {
+                $configData['correo_clave'] = str_replace(' ', '', (string) $data['correo_clave']);
+            }
+            if (blank($data['correo_usuario'] ?? null)) {
+                $configData['correo_clave'] = null;
+            }
 
             if ($certificado !== null) {
                 $anterior = $config->certificado_path;

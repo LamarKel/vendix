@@ -10,6 +10,7 @@ use App\Models\DetalleOrdenCompra;
 use App\Models\DetalleRecepcionCompra;
 use App\Models\Empresa;
 use App\Models\OrdenCompra;
+use App\Models\User;
 use App\Models\Producto;
 use App\Models\Proveedor;
 use App\Models\RecepcionCompra;
@@ -271,26 +272,49 @@ class OrdenCompraService
         return rtrim(rtrim($cantidad, '0'), '.');
     }
 
-    public function aprobar(OrdenCompra $ordenCompra): void
+    /**
+     * Quien NO tiene permiso de aprobar no puede mandarla al proveedor: la deja "Por aprobar"
+     * para que un aprobador la revise, la apruebe y la envíe.
+     */
+    public function solicitarAprobacion(OrdenCompra $ordenCompra, User $usuario): void
     {
         if ($ordenCompra->estado !== EstadoOrdenCompra::BORRADOR) {
-            throw new RuntimeException('Solo se pueden aprobar órdenes en borrador.');
+            throw new RuntimeException('Solo se puede pedir aprobación de una orden en borrador.');
+        }
+        if ($ordenCompra->detalles()->count() === 0) {
+            throw new RuntimeException('La orden no tiene productos.');
+        }
+
+        $ordenCompra->update([
+            'estado' => EstadoOrdenCompra::POR_APROBAR,
+            'solicitada_por' => $usuario->id,
+            'solicitada_en' => now(),
+        ]);
+    }
+
+    /** Aprobar = queda ENVIADA (lista para recibir). Solo con ordenes_compra.aprobar. */
+    public function aprobar(OrdenCompra $ordenCompra, ?User $usuario = null): void
+    {
+        $usuario ??= auth()->user();
+        if ($usuario !== null && ! $usuario->can('ordenes_compra.aprobar')) {
+            throw new RuntimeException('No tienes permiso para aprobar órdenes de compra.');
+        }
+
+        if (! in_array($ordenCompra->estado, [EstadoOrdenCompra::BORRADOR, EstadoOrdenCompra::POR_APROBAR], true)) {
+            throw new RuntimeException('Solo se pueden aprobar órdenes en borrador o por aprobar.');
         }
 
         $ordenCompra->update([
             'estado' => EstadoOrdenCompra::ENVIADA,
-            'aprobado_por' => auth()->id(),
+            'aprobado_por' => $usuario?->id,
             'aprobado_en' => now(),
         ]);
     }
 
-    public function enviar(OrdenCompra $ordenCompra): void
+    /** Anota a quién se le mandó por correo (el envío lo hace quien llama, con CorreoEmpresa). */
+    public function marcarEnviadaPorCorreo(OrdenCompra $ordenCompra, string $destinatarios): void
     {
-        if ($ordenCompra->estado !== EstadoOrdenCompra::BORRADOR) {
-            throw new RuntimeException('Solo se pueden enviar órdenes en borrador.');
-        }
-
-        $ordenCompra->update(['estado' => EstadoOrdenCompra::ENVIADA]);
+        $ordenCompra->update(['enviada_a' => mb_substr($destinatarios, 0, 255), 'enviada_en' => now()]);
     }
 
     public function cancelar(OrdenCompra $ordenCompra): void

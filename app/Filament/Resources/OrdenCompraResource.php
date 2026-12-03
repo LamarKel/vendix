@@ -288,6 +288,9 @@ class OrdenCompraResource extends Resource
             \Filament\Infolists\Components\TextEntry::make('user.name')->label('Creada por'),
             \Filament\Infolists\Components\TextEntry::make('aprobadoPor.name')->label('Aprobada por')->placeholder('—'),
             \Filament\Infolists\Components\TextEntry::make('aprobado_en')->label('Fecha aprobación')->dateTime('d/m/Y H:i')->placeholder('—'),
+            \Filament\Infolists\Components\TextEntry::make('solicitada_en')->label('Pedida a aprobación')->dateTime('d/m/Y H:i')->placeholder('—'),
+            \Filament\Infolists\Components\TextEntry::make('enviada_a')->label('Enviada por correo a')->placeholder('—')
+                ->helperText(fn ($record) => $record->enviada_en?->format('d/m/Y H:i')),
             \Filament\Infolists\Components\TextEntry::make('notas')->label('Notas')->placeholder('—')->columnSpanFull(),
             ]),
 

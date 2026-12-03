@@ -20,7 +20,6 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ impresora: d.impresora || '', datos: d.datos, titulo: d.titulo || 'Vendix' }),
           signal: ctrl.signal,
-          targetAddressSpace: 'local',
         });
         const res = await r.json().catch(() => ({}));
         if (!r.ok || !res.ok) throw new Error(res.error || ('HTTP ' + r.status));
@@ -30,7 +29,7 @@
         aviso(
           sinAgente ? 'El agente de impresión no responde' : 'No se pudo imprimir',
           sinAgente
-            ? 'Revisa que "Vendix Impresora" esté instalado y abierto en esta PC. Abrimos el ticket para imprimirlo a mano.'
+            ? 'Revisa que "Vendix Impresora" esté instalado y abierto en esta PC. Abrimos el ticket para imprimirlo a mano. (Detalle: ' + (err.name === 'AbortError' ? 'no contestó en 5 s' : String(err.message || err)) + ')'
             : String(err.message || err),
           'danger',
         );

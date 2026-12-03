@@ -20,10 +20,10 @@ import (
 	"time"
 )
 
-const version = "1.0.0"
+const version = "1.0.1"
 
 type Config struct {
-	Puerto  int      `json:"puerto"`
+	Puerto   int      `json:"puerto"`
 	Origenes []string `json:"origenes"`
 	// Impresora a usar cuando la petición no trae nombre (vacío = la predeterminada de Windows).
 	ImpresoraPorDefecto string `json:"impresora_por_defecto"`
@@ -57,25 +57,30 @@ func cargarConfig() {
 	}
 }
 
+// mismoEquipo trata localhost y 127.0.0.1 como la misma dirección (con el mismo puerto).
+func normalizar(o string) string {
+	o = strings.TrimRight(strings.ToLower(strings.TrimSpace(o)), "/")
+	return strings.Replace(o, "://127.0.0.1", "://localhost", 1)
+}
+
 func origenPermitido(origen string) bool {
-	origen = strings.TrimRight(strings.ToLower(origen), "/")
+	origen = normalizar(origen)
 	for _, o := range cfg.Origenes {
-		if strings.TrimRight(strings.ToLower(o), "/") == origen {
+		if normalizar(o) == origen {
 			return true
 		}
 	}
 	return false
 }
 
-// cors responde las cabeceras para el navegador. Devuelve false si el origen no está permitido.
+// cors pone las cabeceras para que el navegador pueda LEER la respuesta (incluido el error de
+// "origen no permitido", para que el usuario sepa qué arreglar). Devuelve si el origen puede usar
+// el agente. Imprimir sigue exigiendo un origen permitido.
 func cors(w http.ResponseWriter, r *http.Request) bool {
 	origen := r.Header.Get("Origin")
 	if origen == "" {
 		// Sin Origin = no viene de una página web (curl, la propia PC): solo lectura de estado.
 		return r.Method == http.MethodGet
-	}
-	if !origenPermitido(origen) {
-		return false
 	}
 	w.Header().Set("Access-Control-Allow-Origin", origen)
 	w.Header().Set("Vary", "Origin")
@@ -83,7 +88,7 @@ func cors(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 	// Chrome pide esto para que una página https llame a la red local (Private Network Access).
 	w.Header().Set("Access-Control-Allow-Private-Network", "true")
-	return true
+	return origenPermitido(origen)
 }
 
 func responder(w http.ResponseWriter, code int, v any) {
@@ -93,8 +98,8 @@ func responder(w http.ResponseWriter, code int, v any) {
 }
 
 func estado(w http.ResponseWriter, r *http.Request) {
-	if !cors(w, r) {
-		responder(w, http.StatusForbidden, map[string]any{"ok": false, "error": "origen no permitido"})
+	if !cors(w, r) && r.Header.Get("Origin") != "" {
+		responder(w, http.StatusForbidden, map[string]any{"ok": false, "error": "origen no permitido: " + r.Header.Get("Origin")})
 		return
 	}
 	if r.Method == http.MethodOptions {
@@ -117,13 +122,16 @@ type pedido struct {
 }
 
 func imprimir(w http.ResponseWriter, r *http.Request) {
-	if !cors(w, r) {
-		log.Printf("rechazado: origen %q", r.Header.Get("Origin"))
-		responder(w, http.StatusForbidden, map[string]any{"ok": false, "error": "origen no permitido: agrégalo en agente.json"})
-		return
-	}
+	permitido := cors(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !permitido {
+		origen := r.Header.Get("Origin")
+		log.Printf("rechazado: origen %q (permitidos: %v)", origen, cfg.Origenes)
+		responder(w, http.StatusForbidden, map[string]any{"ok": false,
+			"error": fmt.Sprintf("Esta dirección (%s) no está autorizada en el agente. Agrégala en agente.json o reinstala con esa dirección.", origen)})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -180,7 +188,7 @@ func main() {
 	ln, err := net.Listen("tcp", direccion)
 	if err != nil {
 		// Ya hay otro agente corriendo (o el puerto está ocupado): no se abre dos veces.
-		log.Printf("no se pudo escuchar en %s: %v", direccion, err)
+		log.Printf("ya hay un agente corriendo en %s (esto es normal si lo abriste dos veces): %v", direccion, err)
 		os.Exit(0)
 	}
 

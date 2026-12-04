@@ -308,7 +308,7 @@ class CompraResource extends Resource
                         ->options(fn () => Producto::query()
                             ->where('empresa_id', Filament::getTenant()->id)
                             ->activos()
-                            ->pluck('nombre', 'id'))
+                            ->pipe(fn ($q) => Producto::opcionesSelector($q)))
                         ->searchable()
                         ->preload()
                         ->live()

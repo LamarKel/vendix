@@ -56,17 +56,11 @@ class ListMermas extends ListRecords
                                     ->where('empresa_id', Filament::getTenant()->id)
                                     ->where('activo', true)
                                     ->where('controla_stock', true)
-                                    ->where(fn ($q) => $q
-                                        ->whereLikeSinAcentos('nombre', $search)
-                                        ->orWhere('codigo', 'ilike', "%{$search}%"))
-                                    ->orderBy('nombre')
-                                    ->limit(30)
-                                    ->pluck('nombre', 'id')
-                                    ->all())
+                                    ->buscarTexto($search)
+                                    ->pipe(fn ($q) => Producto::opcionesSelector($q, 30)))
                                 ->getOptionLabelUsing(fn ($value): ?string => Producto::query()
                                     ->where('empresa_id', Filament::getTenant()->id)
-                                    ->whereKey($value)
-                                    ->value('nombre')),
+                                    ->find($value)?->etiquetaSelector()),
 
                             TextInput::make('cantidad')
                                 ->hiddenLabel()

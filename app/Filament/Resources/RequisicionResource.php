@@ -236,10 +236,10 @@ class RequisicionResource extends Resource
                         ->where('empresa_id', Filament::getTenant()->id)
                         ->where('activo', true)
                         ->where('controla_stock', true)
-                        ->where(fn ($q) => $q->whereLikeSinAcentos('nombre', $search)->orWhere('codigo', 'ilike', "%{$search}%"))
-                        ->orderBy('nombre')->limit(30)->pluck('nombre', 'id')->all())
+                        ->buscarTexto($search)
+                        ->pipe(fn ($q) => Producto::opcionesSelector($q, 30)))
                     ->getOptionLabelUsing(fn ($value): ?string => Producto::query()
-                        ->where('empresa_id', Filament::getTenant()->id)->whereKey($value)->value('nombre'))
+                        ->where('empresa_id', Filament::getTenant()->id)->find($value)?->etiquetaSelector())
                     ->helperText(fn (Get $get) => static::existenciaVisible((int) $get("../../{$campoOrigen}"), (int) $get('producto_id'))),
                 TextInput::make('cantidad')->hiddenLabel()->numeric()->required()->minValue(0.001)->step(0.001),
             ])

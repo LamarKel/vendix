@@ -147,6 +147,8 @@ achica los textos de ayuda. Los POS (`.pos-screen`, `.post`) quedan fuera. Un fo
 no necesita nada especial; si una etiqueta debe ir arriba, `->inlineLabel(false)`. Formularios grandes van en
 `Tabs` (no varias `Section`), como Producto (General, Precios, Presentaciones, Inventario); detalles
 en `Repeater->table()`.
+Selectores de productos: `Producto::buscarTexto()` (nombre, código, código de barras del producto o de
+una presentación) y `Producto::opcionesSelector()` / `etiquetaSelector()` ("Nombre · código de barras").
 
 ### Impresión sin diálogo
 

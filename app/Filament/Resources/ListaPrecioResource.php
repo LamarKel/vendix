@@ -70,10 +70,8 @@ class ListaPrecioResource extends Resource
                 ->schema([
                     Select::make('producto_id')
                         ->label('Producto')
-                        ->options(fn () => Producto::where('empresa_id', Filament::getTenant()->id)
-                            ->where('activo', true)
-                            ->orderBy('nombre')
-                            ->pluck('nombre', 'id'))
+                        ->options(fn () => Producto::opcionesSelector(Producto::where('empresa_id', Filament::getTenant()->id)
+                            ->where('activo', true)))
                         ->searchable()
                         ->required()
                         ->disableOptionsWhenSelectedInSiblingRepeaterItems(),

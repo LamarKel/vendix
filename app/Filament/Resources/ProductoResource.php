@@ -401,7 +401,8 @@ class ProductoResource extends Resource
                                 ->orWhereHas('presentaciones', fn (Builder $p) => $p->where('codigo_barra', 'ilike', "%{$search}%")),
                         );
                     })
-                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->toggleable()
+                    ->copyable()
                     ->placeholder('—'),
 
                 ImageColumn::make('imagen')

@@ -154,9 +154,8 @@ class OrdenCompraResource extends Resource
                     ->schema([
                         Select::make('producto_id')
                             ->hiddenLabel()
-                            ->options(fn () => Producto::where('empresa_id', $empresaId)
-                                ->where('activo', true)
-                                ->pluck('nombre', 'id'))
+                            ->options(fn () => Producto::opcionesSelector(Producto::where('empresa_id', $empresaId)
+                                ->where('activo', true)))
                             ->searchable()
                             ->required()
                             ->live()

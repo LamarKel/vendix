@@ -120,4 +120,35 @@ class Producto extends Model
             ->dontSubmitEmptyLogs()
             ->useLogName('Productos');
     }
+
+    /**
+     * Busca por nombre (sin acentos), código o código de barras (del producto o de una
+     * presentación). Es la búsqueda de todo selector de productos.
+     */
+    public function scopeBuscarTexto(Builder $query, string $texto): Builder
+    {
+        $texto = trim($texto);
+
+        return $query->where(fn (Builder $q) => $q
+            ->whereLikeSinAcentos('nombre', $texto)
+            ->orWhere('codigo', 'ilike', "%{$texto}%")
+            ->orWhere('codigo_barra', 'ilike', "%{$texto}%")
+            ->orWhereHas('presentaciones', fn (Builder $p) => $p->where('codigo_barra', 'ilike', "%{$texto}%")));
+    }
+
+    /** Texto que se muestra en un selector: nombre y, si tiene, su código de barras. */
+    public function etiquetaSelector(): string
+    {
+        return $this->codigo_barra ? "{$this->nombre} · {$this->codigo_barra}" : $this->nombre;
+    }
+
+    /** [id => "Nombre · código de barras"] de la consulta dada, ordenado por nombre. */
+    public static function opcionesSelector(Builder $query, ?int $limite = null): array
+    {
+        return $query->orderBy('nombre')
+            ->when($limite, fn (Builder $q) => $q->limit($limite))
+            ->get(['id', 'nombre', 'codigo_barra'])
+            ->mapWithKeys(fn (self $p) => [$p->id => $p->etiquetaSelector()])
+            ->all();
+    }
 }

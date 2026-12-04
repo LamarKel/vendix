@@ -51,9 +51,9 @@ class ListConteos extends ListRecords
                     Select::make('producto_ids')->label('Productos')->multiple()->searchable()
                         ->getSearchResultsUsing(fn (string $search) => Producto::where('empresa_id', Filament::getTenant()->id)
                             ->where('controla_stock', true)->where('activo', true)
-                            ->where(fn ($q) => $q->whereLikeSinAcentos('nombre', $search)->orWhere('codigo', 'ilike', "%{$search}%"))
-                            ->orderBy('nombre')->limit(30)->pluck('nombre', 'id')->all())
-                        ->getOptionLabelsUsing(fn (array $values) => Producto::where('empresa_id', Filament::getTenant()->id)->whereIn('id', $values)->pluck('nombre', 'id')->all())
+                            ->buscarTexto($search)
+                            ->pipe(fn ($q) => Producto::opcionesSelector($q, 30)))
+                        ->getOptionLabelsUsing(fn (array $values) => Producto::where('empresa_id', Filament::getTenant()->id)->whereIn('id', $values)->pipe(fn ($q) => Producto::opcionesSelector($q)))
                         ->visible(fn (Get $get) => $get('tipo') === TipoConteo::SELECCION->value),
                     Select::make('asignado_a')->label('¿Quién cuenta?')
                         ->options(fn () => User::where('empresa_id', Filament::getTenant()->id)

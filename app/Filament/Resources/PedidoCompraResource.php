@@ -129,7 +129,7 @@ class PedidoCompraResource extends Resource
                                 $query->whereHas('proveedores', fn (Builder $q) => $q->where('proveedores.id', $proveedorId));
                             }
 
-                            return $query->pluck('nombre', 'id');
+                            return Producto::opcionesSelector($query);
                         })
                         ->searchable()
                         ->preload()

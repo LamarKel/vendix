@@ -43,6 +43,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->registrarLimitesDeUso();
         RegistroDeLentitud::registrar();
+        $this->densidadTipoErp();
 
         // Activity vive en el namespace del paquete spatie/activitylog, no en App\Models: la
         // convención de autodescubrimiento de Policies de Laravel (que solo mapea dentro del
@@ -155,5 +156,33 @@ class AppServiceProvider extends ServiceProvider
         // Todas las acciones de Livewire (panel, POS, pantalla del cliente) pasan por esta ruta.
         Livewire::setUpdateRoute(fn ($handle) => Route::post('/livewire/update', $handle)
             ->middleware(['web', 'throttle:livewire']));
+    }
+
+    /**
+     * Formularios y vistas compactos (como SAP/ERP): etiqueta a la izquierda del campo en vez de
+     * encima. No aplica a campos sin etiqueta (celdas de tablas), ni a los que se ven mejor con
+     * la etiqueta arriba (casillas, archivos, listas, textos largos, repeaters).
+     */
+    private function densidadTipoErp(): void
+    {
+        \Filament\Forms\Components\Field::configureUsing(function (\Filament\Forms\Components\Field $campo): void {
+            if ($campo instanceof \Filament\Forms\Components\Repeater
+                || $campo instanceof \Filament\Forms\Components\Builder
+                || $campo instanceof \Filament\Forms\Components\Toggle
+                || $campo instanceof \Filament\Forms\Components\Checkbox
+                || $campo instanceof \Filament\Forms\Components\CheckboxList
+                || $campo instanceof \Filament\Forms\Components\Radio
+                || $campo instanceof \Filament\Forms\Components\ToggleButtons
+                || $campo instanceof \Filament\Forms\Components\FileUpload
+                || $campo instanceof \Filament\Forms\Components\RichEditor
+                || $campo instanceof \Filament\Forms\Components\MarkdownEditor
+                || $campo instanceof \Filament\Forms\Components\KeyValue
+                || $campo instanceof \Filament\Forms\Components\Hidden) {
+                return;
+            }
+            $campo->inlineLabel();
+        });
+
+        \Filament\Infolists\Components\TextEntry::configureUsing(fn ($e) => $e->inlineLabel());
     }
 }

@@ -717,3 +717,112 @@
 .fi-page:has(.pos-screen) .fi-header{
     display:none;
 }
+
+/* ------------------------------------------------------------------------------------------
+   Densidad tipo ERP (formularios, vistas y tablas). Campos de 30px, letra de 13px, etiquetas a
+   la izquierda (inlineLabel, AppServiceProvider) y menos aire entre secciones, para que una
+   pantalla de trabajo quepa completa como en SAP. Los POS tienen sus propios estilos: fuera.
+   ------------------------------------------------------------------------------------------ */
+.fi-main:not(:has(.pos-screen, .post)) {
+    --vx-campo: 1.875rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-input-wrp {
+    min-height: var(--vx-campo);
+    border-radius: 0.375rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-input,
+.fi-main:not(:has(.pos-screen, .post)) .fi-select-input,
+.fi-main:not(:has(.pos-screen, .post)) .fi-input-wrp select {
+    padding-block: 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-input-wrp-prefix,
+.fi-main:not(:has(.pos-screen, .post)) .fi-input-wrp-suffix {
+    font-size: 0.75rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) textarea.fi-input {
+    min-height: 3.5rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-fo-field-label,
+.fi-main:not(:has(.pos-screen, .post)) .fi-in-entry-label {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: rgb(55 65 81);
+}
+.dark .fi-main:not(:has(.pos-screen, .post)) .fi-fo-field-label,
+.dark .fi-main:not(:has(.pos-screen, .post)) .fi-in-entry-label {
+    color: rgb(209 213 219);
+}
+/* Etiqueta a la izquierda (como SAP) cuando hay espacio; si el campo es angosto (formularios de
+   3-4 columnas), el campo baja debajo de la etiqueta solo, sin apretarse. */
+.fi-main:not(:has(.pos-screen, .post)) .fi-fo-field.fi-fo-field-has-inline-label,
+.fi-main:not(:has(.pos-screen, .post)) .fi-in-entry.fi-in-entry-has-inline-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.25rem 0.75rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-fo-field-has-inline-label > .fi-fo-field-label-col,
+.fi-main:not(:has(.pos-screen, .post)) .fi-in-entry-has-inline-label > .fi-in-entry-label-col {
+    flex: 0 0 8.5rem;
+    max-width: 100%;
+    padding-top: 0.35rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-fo-field-has-inline-label > .fi-fo-field-content-col,
+.fi-main:not(:has(.pos-screen, .post)) .fi-in-entry-has-inline-label > .fi-in-entry-content-col {
+    flex: 1 1 11rem;
+    min-width: 0;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-sc-has-gap {
+    gap: 0.625rem 1.25rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-section-header {
+    padding: 0.625rem 1rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-section-header-heading {
+    font-size: 0.875rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-section-content {
+    padding: 0.875rem 1rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-btn {
+    font-size: 0.8125rem;
+}
+/* Tablas y repeaters en tabla: filas más bajas. */
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-cell,
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-header-cell {
+    padding-block: 0.4rem;
+    font-size: 0.8125rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-fo-table-repeater td,
+.fi-main:not(:has(.pos-screen, .post)) .fi-fo-table-repeater th {
+    padding: 0.3rem 0.5rem;
+    font-size: 0.8125rem;
+}
+
+/* En pantallas de laptop, los formularios de 3-4 columnas pasan a 2 para que la etiqueta quepa a
+   la izquierda del campo (estilo SAP). En pantallas anchas (≥1700px) vuelven a su número. */
+@media (min-width: 1024px) and (max-width: 1699px) {
+    .fi-main:not(:has(.pos-screen, .post)) .fi-grid.lg\:fi-grid-cols[style*="cols-lg"]:is([style*="repeat(3"], [style*="repeat(4"], [style*="repeat(5"], [style*="repeat(6"]) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+/* Textos de ayuda bajo los campos: pequeños y grises, no párrafos azules. */
+.fi-main:not(:has(.pos-screen, .post)) .fi-fo-field-content-col .fi-sc-text {
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    color: rgb(107 114 128);
+}
+/* Selects con búsqueda: una sola línea (el texto largo se corta con …) y misma altura que un campo. */
+.fi-main:not(:has(.pos-screen, .post)) .fi-select-input-btn {
+    min-height: var(--vx-campo);
+    padding-block: 0.25rem;
+    font-size: 0.8125rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-select-input-placeholder,
+.fi-main:not(:has(.pos-screen, .post)) .fi-select-input-value-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}

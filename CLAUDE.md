@@ -137,6 +137,15 @@ base, lista activa y de la misma empresa) → precio de la presentación → pre
 - Sin sesión, las rutas con `auth` redirigen al login del panel (`redirectGuestsTo` en
   `bootstrap/app.php`); la app no tiene ruta `login`.
 
+### Densidad de pantallas (estilo ERP)
+
+Formularios y vistas compactos como SAP: `AppServiceProvider::densidadTipoErp()` pone `inlineLabel()`
+a todo campo (menos casillas, archivos, repeaters, etc.) y a los TextEntry; el bloque "Densidad tipo
+ERP" de `resources/css/filament/admin/theme.css` baja campos a 30px y letra a 13px, envuelve la
+etiqueta arriba si el campo es angosto, pasa grids de 3-6 columnas a 2 entre 1024 y 1699px y
+achica los textos de ayuda. Los POS (`.pos-screen`, `.post`) quedan fuera. Un formulario nuevo
+no necesita nada especial; si una etiqueta debe ir arriba, `->inlineLabel(false)`.
+
 ### Impresión sin diálogo
 
 Impresoras (`TipoConexionImpresora`): NAVEGADOR (abre el ticket, diálogo), RED (el servidor manda

@@ -144,7 +144,9 @@ a todo campo (menos casillas, archivos, repeaters, etc.) y a los TextEntry; el b
 ERP" de `resources/css/filament/admin/theme.css` baja campos a 30px y letra a 13px, envuelve la
 etiqueta arriba si el campo es angosto, pasa grids de 3-6 columnas a 2 entre 1024 y 1699px y
 achica los textos de ayuda. Los POS (`.pos-screen`, `.post`) quedan fuera. Un formulario nuevo
-no necesita nada especial; si una etiqueta debe ir arriba, `->inlineLabel(false)`.
+no necesita nada especial; si una etiqueta debe ir arriba, `->inlineLabel(false)`. Formularios grandes van en
+`Tabs` (no varias `Section`), como Producto (General, Precios, Presentaciones, Inventario); detalles
+en `Repeater->table()`.
 
 ### Impresión sin diálogo
 

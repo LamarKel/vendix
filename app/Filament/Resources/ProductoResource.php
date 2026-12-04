@@ -29,6 +29,9 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\ImageColumn;
@@ -67,7 +70,13 @@ class ProductoResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('Identificación')
+                // Pestañas en vez de tarjetas: una cosa a la vez y la pantalla no se alarga.
+                Tabs::make('producto')
+                    ->columnSpanFull()
+                    ->persistTabInQueryString()
+                    ->tabs([
+                Tab::make('General')
+                    ->icon('heroicon-o-identification')
                     ->columns(2)
                     ->components([
                         TextInput::make('codigo')
@@ -157,8 +166,9 @@ class ProductoResource extends Resource
                             ->columnSpanFull(),
                     ]),
 
-                Section::make('Precios')
-                    ->columns(3)
+                Tab::make('Precios')
+                    ->icon('heroicon-o-currency-dollar')
+                    ->columns(2)
                     ->components([
                         TextInput::make('precio')
                             ->label('Precio de venta')
@@ -244,23 +254,33 @@ class ProductoResource extends Resource
                             ->default(TasaItbis::DIECIOCHO->value),
                     ]),
 
-                Section::make('Presentaciones')
-                    ->description('Unidad, six-pack, caja... cada una con su propio código de barras y precio. El stock siempre se lleva en la unidad base.')
+                Tab::make('Presentaciones')
+                    ->icon('heroicon-o-squares-2x2')
                     ->visible(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value)
                     ->components([
+                        Text::make('Unidad, six-pack, caja… cada una con su código de barras y su precio. El factor es cuántas unidades base trae (la base tiene factor 1); el stock siempre se lleva en la unidad base.')
+                            ->color('gray')
+                            ->columnSpanFull(),
                         Repeater::make('presentaciones')
                             ->relationship()
                             ->hiddenLabel()
+                            ->table([
+                                Repeater\TableColumn::make('Nombre')->markAsRequired(),
+                                Repeater\TableColumn::make('Factor')->markAsRequired()->width('110px'),
+                                Repeater\TableColumn::make('Código de barras'),
+                                Repeater\TableColumn::make('Precio')->markAsRequired()->width('170px'),
+                                Repeater\TableColumn::make('Base')->width('70px'),
+                                Repeater\TableColumn::make('Activa')->width('70px'),
+                            ])
                             ->schema([
                                 TextInput::make('nombre')
-                                    ->label('Nombre')
+                                    ->hiddenLabel()
                                     ->placeholder('Unidad, Six-pack, Caja…')
                                     ->required()
                                     ->maxLength(50),
 
                                 TextInput::make('factor')
-                                    ->label('Factor')
-                                    ->helperText('Unidades base que representa (la base tiene factor 1).')
+                                    ->hiddenLabel()
                                     ->numeric()
                                     ->required()
                                     ->minValue(0.001)
@@ -268,7 +288,7 @@ class ProductoResource extends Resource
                                     ->live(onBlur: true),
 
                                 TextInput::make('codigo_barra')
-                                    ->label('Código de barras')
+                                    ->hiddenLabel()
                                     ->maxLength(50)
                                     ->distinct()
                                     ->unique(
@@ -283,35 +303,30 @@ class ProductoResource extends Resource
                                     ]),
 
                                 TextInput::make('precio')
-                                    ->label('Precio')
+                                    ->hiddenLabel()
                                     ->numeric()
                                     ->prefix('RD$')
                                     ->required()
                                     ->minValue(0)
-                                    ->helperText(function (Get $get): string {
-                                        $sugerido = (float) ($get('../../precio') ?? 0) * (float) ($get('factor') ?? 0);
-
-                                        return 'Sugerido: RD$ '.number_format($sugerido, 2).' (base × factor; el precio real puede ser menor por volumen).';
-                                    }),
+                                    // Sugerido (base × factor) como texto de fondo: no ocupa una línea.
+                                    ->placeholder(fn (Get $get): string => number_format((float) ($get('../../precio') ?? 0) * (float) ($get('factor') ?? 0), 2)),
 
                                 Toggle::make('es_base')
-                                    ->label('Es la presentación base')
+                                    ->hiddenLabel()
                                     ->default(false)
                                     ->live(),
 
                                 Toggle::make('activa')
-                                    ->label('Activa')
+                                    ->hiddenLabel()
                                     ->default(true),
                             ])
-                            ->columns(3)
                             ->defaultItems(1)
                             ->default([
                                 ['nombre' => 'Unidad', 'factor' => 1, 'precio' => 0, 'es_base' => true, 'activa' => true],
                             ])
                             ->minItems(1)
                             ->addActionLabel('Agregar presentación')
-                            ->itemLabel(fn (array $state): ?string => $state['nombre'] ?? null)
-                            ->mutateRelationshipDataBeforeCreateUsing(
+                                                        ->mutateRelationshipDataBeforeCreateUsing(
                                 fn (array $data): array => [...$data, 'empresa_id' => Filament::getTenant()->id],
                             )
                             ->rule(static function () {
@@ -333,7 +348,8 @@ class ProductoResource extends Resource
                             ->columnSpanFull(),
                     ]),
 
-                Section::make('Inventario')
+                Tab::make('Inventario')
+                    ->icon('heroicon-o-archive-box')
                     ->columns(2)
                     ->components([
                         Toggle::make('controla_stock')
@@ -363,6 +379,7 @@ class ProductoResource extends Resource
                             ->label('Activo')
                             ->default(true)
                             ->columnSpanFull(),
+                    ]),
                     ]),
             ]);
     }

@@ -12,4 +12,5 @@ Route::prefix('api/respaldo/v1')
         Route::get('estado', [RespaldoController::class, 'estado'])->name('respaldo.estado');
         Route::post('datos', [RespaldoController::class, 'datos'])->name('respaldo.datos');
         Route::post('bloques-ncf', [RespaldoController::class, 'reservarNcf'])->name('respaldo.bloques-ncf');
+        Route::post('operaciones', [RespaldoController::class, 'operaciones'])->name('respaldo.operaciones');
     });

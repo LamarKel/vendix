@@ -31,20 +31,39 @@ class PuenteAlVps
     private const SIN_COPIAR = ['host', 'content-length', 'connection', 'keep-alive', 'transfer-encoding',
         'content-encoding', 'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-connection'];
 
+    /** Sin internet solo se vende: POS, caja, tickets y lo que la página necesita para dibujarse. */
+    private const SIN_INTERNET_PERMITIDO = ['admin', 'admin/login', 'admin/logout', 'livewire/*', 'filament/*',
+        'css/*', 'js/*', 'fonts/*', 'build/*', 'images/*', 'storage/*', 'favicon.ico', 'up', 'respaldo-local/*',
+        'admin/*/pos', 'admin/*/punto-de-venta', 'admin/*/caja', 'ventas/*/ticket', 'ventas/*/pdf', 'display/*'];
+
     public function handle(Request $request, Closure $next): Response
     {
-        if (! EstadoVps::esRespaldo() || $request->is(...self::LOCALES) || ! EstadoVps::enLinea()) {
+        if (! EstadoVps::esRespaldo() || $request->is(...self::LOCALES)) {
             return $next($request);
         }
 
-        try {
-            return $this->pasarAlVps($request);
-        } catch (ConnectionException) {
-            // Se fue el internet en medio: desde ya atiende el respaldo.
-            EstadoVps::marcarCaido();
+        if (EstadoVps::enLinea()) {
+            try {
+                return $this->pasarAlVps($request);
+            } catch (ConnectionException) {
+                // Se fue el internet en medio: desde ya atiende el respaldo.
+                EstadoVps::marcarCaido();
+            }
+        }
 
+        return $this->atenderSinInternet($request, $next);
+    }
+
+    private function atenderSinInternet(Request $request, Closure $next): Response
+    {
+        if ($request->is(...self::SIN_INTERNET_PERMITIDO)) {
             return $next($request);
         }
+
+        // Cualquier otra pantalla (productos, reportes, configuración...) espera al VPS.
+        $slug = preg_match('#^admin/([^/]+)/#', $request->path(), $m) ? $m[1] : null;
+
+        return redirect(($slug ? "/admin/{$slug}/punto-de-venta" : '/admin').'?solo_venta=1');
     }
 
     private function pasarAlVps(Request $request): Response

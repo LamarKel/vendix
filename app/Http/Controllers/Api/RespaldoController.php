@@ -54,6 +54,14 @@ class RespaldoController extends Controller
         return response()->json(['bloque' => $bloque->only(['id', 'empresa_id', 'nodo_respaldo_id', 'tipo_comprobante', 'prefijo', 'desde', 'hasta', 'usado_hasta', 'vencimiento', 'estado', 'created_at', 'updated_at'])]);
     }
 
+    /** Lo que el respaldo hizo sin internet, en orden: se ejecuta aquí una sola vez por uuid. */
+    public function operaciones(Request $request, \App\Services\Respaldo\ReproductorRespaldo $reproductor): JsonResponse
+    {
+        $operaciones = array_slice((array) $request->input('operaciones', []), 0, 50);
+
+        return response()->json(['resultados' => $reproductor->reproducir($this->nodo($request), array_values($operaciones))]);
+    }
+
     private function nodo(Request $request): NodoRespaldo
     {
         return $request->attributes->get('nodo_respaldo');

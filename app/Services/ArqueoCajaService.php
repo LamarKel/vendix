@@ -60,7 +60,7 @@ class ArqueoCajaService
                 throw new RuntimeException('Ya tienes un arqueo de caja abierto.');
             }
 
-            return ArqueoCaja::create([
+            $arqueo = ArqueoCaja::create([
                 'empresa_id' => $empresa->id,
                 'caja_id' => $caja?->id,
                 'user_id' => $userId,
@@ -68,6 +68,17 @@ class ArqueoCajaService
                 'abierto_en' => now(),
                 'estado' => EstadoArqueoCaja::ABIERTO,
             ]);
+
+            // Sin internet en una PC de respaldo: el VPS abrirá la misma caja al subirse.
+            \App\Support\Respaldo\OperacionesRespaldo::anotar('abrir_caja', [
+                'arqueo_local_id' => $arqueo->id,
+                'fondo_inicial' => (string) $arqueo->fondo_inicial,
+                'user_id' => $userId,
+                'caja_id' => $caja?->id,
+                'abierto_en' => $arqueo->abierto_en->toIso8601String(),
+            ], $arqueo->id);
+
+            return $arqueo;
         });
     }
 
@@ -88,6 +99,11 @@ class ArqueoCajaService
      */
     public function cerrar(ArqueoCaja $arqueo, string $efectivoContado, ?string $notas, int $userId, bool $puedeCerrarAjena = false, ?array $conteoBilletes = null): ArqueoCaja
     {
+        // El cuadre necesita todas las ventas del turno, y las de antes del corte están en el VPS.
+        if (\App\Support\Respaldo\OperacionesRespaldo::activo()) {
+            throw new RuntimeException('Sin internet no se puede cerrar la caja: ciérrala cuando vuelva la conexión.');
+        }
+
         if ($arqueo->estaCerrado()) {
             throw new RuntimeException('Este arqueo ya fue cerrado.');
         }
@@ -250,6 +266,10 @@ class ArqueoCajaService
      */
     public function registrarMovimiento(ArqueoCaja $arqueo, Empresa $empresa, \App\Models\User $usuario, string $tipo, \App\Enums\MotivoMovimientoCaja $motivo, string $monto, string $concepto, ?\App\Models\User $autorizadoPor = null): \App\Models\MovimientoCaja
     {
+        if (\App\Support\Respaldo\OperacionesRespaldo::activo()) {
+            throw new RuntimeException('Sin internet no se registran entradas ni salidas de caja: hazlo cuando vuelva la conexión.');
+        }
+
         if ((int) $arqueo->empresa_id !== (int) $empresa->id) {
             throw new RuntimeException('Ese turno de caja no pertenece a esta empresa.');
         }

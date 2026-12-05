@@ -44,6 +44,11 @@ final class TablasRespaldo
             'cajas' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
             'users' => ['modo' => 'incremental', 'filtro' => $porEmpresa, 'excluir' => ['remember_token']],
             'roles' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
+            // Cajas abiertas (y las cerradas recientes): si se va el internet, se sigue vendiendo
+            // en la misma caja que se abrió en el VPS.
+            'arqueos_caja' => ['modo' => 'incremental',
+                'filtro' => fn (Builder $q, int $e) => $q->where('empresa_id', $e)
+                    ->where(fn ($w) => $w->where('estado', 'abierto')->orWhere('updated_at', '>=', now()->subDays(3)))],
             'permissions' => ['modo' => 'incremental', 'filtro' => fn (Builder $q, int $e) => $q],
             'role_has_permissions' => ['modo' => 'completa', 'clave' => ['permission_id', 'role_id'],
                 'filtro' => fn (Builder $q, int $e) => $q->whereIn('role_id', fn ($s) => $s->select('id')->from('roles')->where('empresa_id', $e))],

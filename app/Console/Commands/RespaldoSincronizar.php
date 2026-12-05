@@ -25,7 +25,7 @@ class RespaldoSincronizar extends Command
             return self::FAILURE;
         }
 
-        $this->info("Copia al día: {$r['filas']} fila(s) en {$r['paginas']} página(s); {$r['bloques']} bloque(s) de NCF nuevos.");
+        $this->info("Subidas {$r['subidas']} operación(es) ({$r['errores']} con error). Copia al día: {$r['filas']} fila(s) en {$r['paginas']} página(s); {$r['bloques']} bloque(s) de NCF nuevos.");
 
         return self::SUCCESS;
     }

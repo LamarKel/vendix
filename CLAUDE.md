@@ -276,8 +276,21 @@ va el internet, factura con NCF apartados; al volver, sube lo pendiente.
   `/respaldo-local/estado`, que nunca se pasa al VPS, y ofrece volver cuando hay internet). La
   sesión del respaldo usa otra cookie (`<cookie>_respaldo`): sin internet se entra con el mismo
   usuario y clave.
-- Pendiente: fase 3 (cola de subida sin duplicados, ids propios para lo creado sin internet,
-  e-CF en contingencia enviados por el VPS), fase 4 (pruebas de cortes), fase 5 (instalador).
+- Fase 3 (hecha): sin internet no se copian filas, se anotan OPERACIONES pequeñas
+  (`respaldo_operaciones`, `OperacionesRespaldo::anotar()` dentro de la misma transacción):
+  `abrir_caja` (en `ArqueoCajaService::abrir`) y `venta` (en `VentaService::registrar`, con sus
+  `$datos`, el NCF y la hora). El NCF sale del bloque apartado (`SecuenciaNcfService::siguiente`
+  en modo respaldo), el inventario puede quedar negativo, y cerrar caja, entradas/salidas, delivery
+  y despacho se niegan sin internet. `PuenteAlVps` sin internet solo deja POS/Caja/tickets (lo
+  demás redirige a Facturación con `?solo_venta=1`). Las cajas abiertas aquí usan ids desde
+  `OperacionesRespaldo::ID_LOCAL_DESDE` (9e12) y `arqueos_caja` abiertos se copian del VPS para
+  seguir en la misma caja. `respaldo:sincronizar` primero sube (tandas de 25, en orden, se detiene
+  al primer fallo y reintenta al minuto) y después baja. VPS: `ReproductorRespaldo` (POST
+  `/operaciones`) ejecuta cada operación con los servicios de siempre una sola vez por uuid
+  (`respaldo_operaciones_recibidas`), mapea cajas locales en `respaldo_ids` y registra la venta con
+  `VentaService::registrarDesdeRespaldo()` (NCF y fecha del respaldo; el e-CF sale por el flujo
+  normal y se envía dentro de las 72 h).
+- Pendiente: fase 4 (pruebas de cortes), fase 5 (instalador).
 
 ## Regla de tenancy para features nuevas
 

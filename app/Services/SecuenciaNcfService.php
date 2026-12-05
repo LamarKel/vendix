@@ -34,6 +34,11 @@ class SecuenciaNcfService
      */
     public function siguiente(TipoComprobante $tipo, Empresa $empresa): string
     {
+        // PC de respaldo sin internet: los números salen del bloque que el VPS le apartó.
+        if (\App\Support\Respaldo\OperacionesRespaldo::activo()) {
+            return $this->siguienteDeBloqueRespaldo($tipo, $empresa);
+        }
+
         $secuencia = SecuenciaNcf::query()
             ->where('empresa_id', $empresa->id)
             ->where('tipo_comprobante', $tipo)
@@ -92,6 +97,33 @@ class SecuenciaNcfService
     }
 
     /** Muestra el próximo e-NCF SIN consumirlo (para la UI). Null si no hay disponible. */
+    private function siguienteDeBloqueRespaldo(TipoComprobante $tipo, Empresa $empresa): string
+    {
+        $bloque = \App\Models\BloqueNcfRespaldo::where('empresa_id', $empresa->id)
+            ->where('tipo_comprobante', $tipo->value)
+            ->where('estado', 'abierto')
+            ->orderBy('desde')
+            ->lockForUpdate()
+            ->get()
+            ->first(fn (\App\Models\BloqueNcfRespaldo $b) => $b->disponibles() > 0);
+
+        if ($bloque === null) {
+            throw new SecuenciaNcfAgotadaException(
+                "Sin internet y sin NCF apartados para el comprobante {$tipo->value}. "
+                .'Vende sin comprobante o espera a que vuelva la conexión.'
+            );
+        }
+
+        $numero = $bloque->usado_hasta === null ? $bloque->desde : $bloque->usado_hasta + 1;
+        $bloque->usado_hasta = $numero;
+        if ($numero >= $bloque->hasta) {
+            $bloque->estado = 'agotado';
+        }
+        $bloque->save();
+
+        return $this->formatear($bloque->prefijo, $numero, $tipo);
+    }
+
     public function previsualizarSiguiente(TipoComprobante $tipo, Empresa $empresa): ?string
     {
         $secuencia = SecuenciaNcf::query()

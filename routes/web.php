@@ -136,5 +136,6 @@ Route::get('/respaldo-local/estado', function () {
     return response()->json([
         'modo' => config('respaldo.modo'),
         'en_linea' => \App\Support\Respaldo\EstadoVps::enLinea(),
+        'pendientes' => \App\Support\Respaldo\OperacionesRespaldo::pendientes(),
     ]);
 })->middleware('throttle:60,1')->name('respaldo.local.estado');

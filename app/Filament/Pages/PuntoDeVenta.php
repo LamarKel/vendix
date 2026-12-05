@@ -766,12 +766,15 @@ class PuntoDeVenta extends Page
 
     public function puedeMandarADespacho(): bool
     {
-        return (bool) $this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DESPACHOS);
+        // Sin internet (PC de respaldo) solo se vende y se cobra.
+        return ! \App\Support\Respaldo\OperacionesRespaldo::activo()
+            && (bool) $this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DESPACHOS);
     }
 
     public function puedeHacerDelivery(): bool
     {
-        return (bool) ($this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DELIVERY))
+        return ! \App\Support\Respaldo\OperacionesRespaldo::activo()
+            && (bool) ($this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DELIVERY))
             && (auth()->user()?->can('delivery.asignar') ?? false);
     }
 

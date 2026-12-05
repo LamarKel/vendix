@@ -47,6 +47,29 @@ class VentaService
         private readonly LocalidadService $localidades,
     ) {}
 
+    /** Solo al reproducir en el VPS una venta hecha sin internet en una PC de respaldo. */
+    private ?string $ncfDelRespaldo = null;
+
+    private ?\Carbon\CarbonInterface $fechaDelRespaldo = null;
+
+    /**
+     * VPS: vuelve a registrar una venta que una PC de respaldo hizo sin internet, con el NCF que
+     * ya salió impreso (de su bloque apartado) y la hora real. El inventario puede quedar en
+     * negativo: la mercancía ya salió de la tienda y la venta no se puede rechazar.
+     */
+    public function registrarDesdeRespaldo(array $datos, Empresa $empresa, ?string $ncf, \Carbon\CarbonInterface $fecha): Venta
+    {
+        $this->ncfDelRespaldo = $ncf;
+        $this->fechaDelRespaldo = $fecha;
+
+        try {
+            return $this->registrar($datos, $empresa);
+        } finally {
+            $this->ncfDelRespaldo = null;
+            $this->fechaDelRespaldo = null;
+        }
+    }
+
     /**
      * Registra una venta completa: valida, calcula ITBIS, asigna e-NCF, crea la cabecera y el
      * detalle, y descuenta inventario — todo dentro de una única transacción atómica.
@@ -209,7 +232,9 @@ class VentaService
             // solo si el comprobante se transmite al PAC (ver VentaObserver, que dispara
             // EnviarEcfJob únicamente cuando esElectronica()).
             // Sin comprobante no consume secuencia: la venta queda sin NCF.
-            $ncf = $tipoComprobante !== null ? $this->ncfService->siguiente($tipoComprobante, $empresa) : null;
+            $ncf = $this->fechaDelRespaldo !== null
+                ? ($tipoComprobante !== null ? $this->ncfDelRespaldo : null)
+                : ($tipoComprobante !== null ? $this->ncfService->siguiente($tipoComprobante, $empresa) : null);
 
             $fechaLimitePago = $tipoPago === TipoPago::CREDITO
                 ? ($datos['fecha_limite_pago'] ?? now()->addDays(30)->toDateString())
@@ -236,7 +261,7 @@ class VentaService
                 'origen' => $this->resolverOrigen($datos['origen'] ?? null),
                 'tipo_pago' => $tipoPago,
                 'fecha_limite_pago' => $fechaLimitePago,
-                'fecha' => now(),
+                'fecha' => $this->fechaDelRespaldo ?? now(),
                 'moneda' => $config->moneda,
                 'subtotal' => $acumulado['subtotal'],
                 'descuento' => $descuentoGlobal,
@@ -268,7 +293,11 @@ class VentaService
             ));
 
             // Vender sin stock solo si la empresa lo activó: la salida queda marcada en el Kardex.
-            $permitirNegativo = $config->permite_stock_negativo;
+            // Sin internet (respaldo) o al subir lo vendido así, la mercancía ya salió: la copia
+            // local del inventario puede ir atrasada y la venta no se puede rechazar.
+            $permitirNegativo = $config->permite_stock_negativo
+                || $this->fechaDelRespaldo !== null
+                || \App\Support\Respaldo\OperacionesRespaldo::activo();
 
             foreach ($productosLineas as $item) {
                 $this->inventarioService->registrarMovimiento(
@@ -286,6 +315,13 @@ class VentaService
             if ($tipoPago === TipoPago::CREDITO) {
                 $this->cuentaPorCobrarService->crearDesdeVenta($venta);
             }
+
+            // Sin internet en una PC de respaldo: se anota para subirla al VPS (misma transacción).
+            \App\Support\Respaldo\OperacionesRespaldo::anotar('venta', [
+                'datos' => $datos,
+                'ncf' => $ncf,
+                'fecha' => $venta->fecha?->toIso8601String() ?? now()->toIso8601String(),
+            ], $venta->id);
 
             return $venta->load('detalles.producto', 'cliente');
         });

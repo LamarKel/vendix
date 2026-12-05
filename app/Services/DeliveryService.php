@@ -107,6 +107,14 @@ class DeliveryService
             throw new RuntimeException('Ese motorista ya no tiene el delivery abierto. Elige otro.');
         }
 
+        if ($empresa->config()->delivery_rendir_cada_entrega) {
+            $debe = $this->efectivoSinRendir($turno);
+            if (bccomp($debe, '0', 2) > 0) {
+                throw new RuntimeException($turno->motorista?->name.' debe RD$ '.number_format((float) $debe, 2)
+                    .' de entregas anteriores. Recíbele el dinero en Ventas → Delivery antes de mandarlo otra vez.');
+            }
+        }
+
         $direccion = trim((string) ($datos['direccion'] ?? ''));
         if (mb_strlen($direccion) < 3) {
             throw new RuntimeException('Escribe la dirección del delivery.');
@@ -166,7 +174,7 @@ class DeliveryService
      * Cuánto debe traer el motorista: fondo + efectivo neto (cobrado − vuelto) de las entregas
      * que él cobró y quedaron entregadas.
      *
-     * @return array{fondo: string, efectivo_cobrado: string, otros_metodos: string, esperado: string, entregadas: int, devueltas: int, abiertas: int, envios: string}
+     * @return array{fondo: string, efectivo_cobrado: string, otros_metodos: string, rendido: string, esperado: string, entregadas: int, devueltas: int, abiertas: int, envios: string}
      */
     public function resumen(TurnoDelivery $turno): array
     {
@@ -184,10 +192,20 @@ class DeliveryService
                         ELSE 0
                     END
                 ), 0) - COALESCE(SUM(ventas.vuelto), 0) as efectivo,
+                COALESCE(SUM(
+                    CASE WHEN ed.rendido_en IS NULL THEN 0
+                        WHEN ventas.forma_pago = 'mixto' THEN COALESCE(ventas.monto_efectivo, 0) - COALESCE(ventas.vuelto, 0)
+                        WHEN ventas.forma_pago = 'efectivo' THEN COALESCE(ventas.monto_efectivo, ventas.total) - COALESCE(ventas.vuelto, 0)
+                        ELSE 0
+                    END
+                ), 0) as efectivo_rendido_esperado,
+                COALESCE(SUM(ed.rendido_monto), 0) as rendido,
                 COALESCE(SUM(ventas.total), 0) as total
             SQL)->first();
 
-        $efectivo = $this->moneda((string) ($cobradas->efectivo ?? '0'));
+        $efectivoTotal = $this->moneda((string) ($cobradas->efectivo ?? '0'));
+        // Lo ya rendido entrega por entrega entró a la caja en su momento: no se vuelve a pedir al cuadrar.
+        $efectivo = bcsub($efectivoTotal, $this->moneda((string) ($cobradas->efectivo_rendido_esperado ?? '0')), 2);
         $total = $this->moneda((string) ($cobradas->total ?? '0'));
 
         $conteos = $turno->entregas()->selectRaw('estado, COUNT(*) as n')->groupBy('estado')->pluck('n', 'estado');
@@ -204,7 +222,8 @@ class DeliveryService
         return [
             'fondo' => $this->moneda((string) $turno->fondo),
             'efectivo_cobrado' => $efectivo,
-            'otros_metodos' => bcsub($total, $efectivo, 2),
+            'otros_metodos' => bcsub($total, $efectivoTotal, 2),
+            'rendido' => $this->moneda((string) ($cobradas->rendido ?? '0')),
             'esperado' => bcadd((string) $turno->fondo, $efectivo, 2),
             'entregadas' => (int) ($conteos[EstadoEntrega::ENTREGADO->value] ?? 0),
             'devueltas' => (int) ($conteos[EstadoEntrega::DEVUELTO->value] ?? 0),
@@ -270,6 +289,104 @@ class DeliveryService
             ]);
 
             return $turno;
+        });
+    }
+
+    /** Efectivo neto (cobrado − vuelto) que el motorista recibió por esta entrega; 0 si no cobra él. */
+    public function efectivoDeEntrega(EntregaDelivery $entrega): string
+    {
+        $venta = $entrega->venta;
+        if (! $entrega->cobra_motorista || $venta === null || $venta->estado === EstadoVenta::ANULADA) {
+            return '0.00';
+        }
+
+        $forma = $venta->forma_pago instanceof \BackedEnum ? $venta->forma_pago->value : (string) $venta->forma_pago;
+        $cobrado = match ($forma) {
+            'efectivo' => (string) ($venta->monto_efectivo ?? $venta->total),
+            'mixto' => (string) ($venta->monto_efectivo ?? '0'),
+            default => '0',
+        };
+
+        $neto = bcsub($this->moneda($cobrado), $this->moneda((string) ($venta->vuelto ?? '0')), 2);
+
+        return bccomp($neto, '0', 2) > 0 ? $neto : '0.00';
+    }
+
+    /** Lo que el motorista debe de entregas ya hechas que todavía no rindió. */
+    public function efectivoSinRendir(TurnoDelivery $turno): string
+    {
+        return $turno->entregas()
+            ->with('venta')
+            ->where('estado', EstadoEntrega::ENTREGADO->value)
+            ->where('cobra_motorista', true)
+            ->whereNull('rendido_en')
+            ->get()
+            ->reduce(fn (string $suma, EntregaDelivery $e) => bcadd($suma, $this->efectivoDeEntrega($e), 2), '0.00');
+    }
+
+    /**
+     * El motorista vuelve y entrega el efectivo de UNA entrega: entra a la caja de quien lo recibe y
+     * queda la diferencia anotada. Al cuadrar el turno ya no se le pide ese dinero.
+     */
+    public function rendirEntrega(Empresa $empresa, int $entregaId, ArqueoCaja $arqueo, User $usuario, string $contado): EntregaDelivery
+    {
+        if (! $usuario->can('delivery.gestionar') && ! $usuario->can('delivery.asignar')) {
+            throw new RuntimeException('No tienes permiso para recibir dinero de delivery.');
+        }
+
+        if ((int) $arqueo->empresa_id !== (int) $empresa->id || ! $arqueo->estaAbierto()) {
+            throw new RuntimeException('Necesitas tu caja abierta para recibir el dinero del motorista.');
+        }
+
+        $contado = $this->moneda($contado);
+        if (bccomp($contado, '0', 2) < 0) {
+            throw new RuntimeException('El monto contado no es válido.');
+        }
+
+        return DB::transaction(function () use ($empresa, $entregaId, $arqueo, $usuario, $contado) {
+            $entrega = EntregaDelivery::where('empresa_id', $empresa->id)->with('venta', 'turno.motorista')->lockForUpdate()->find($entregaId);
+            if ($entrega === null) {
+                throw new RuntimeException('Esa entrega no existe.');
+            }
+            if ($entrega->estado !== EstadoEntrega::ENTREGADO || ! $entrega->cobra_motorista) {
+                throw new RuntimeException('Solo se recibe dinero de entregas hechas que cobró el motorista.');
+            }
+            if ($entrega->rendido_en !== null) {
+                throw new RuntimeException('El dinero de esa entrega ya se recibió.');
+            }
+            if (! $entrega->turno?->estaAbierto()) {
+                throw new RuntimeException('El delivery de ese motorista ya está cerrado.');
+            }
+
+            $caja = ArqueoCaja::whereKey($arqueo->id)->lockForUpdate()->first();
+            if ($caja === null || ! $caja->estaAbierto()) {
+                throw new RuntimeException('La caja ya está cerrada.');
+            }
+
+            $esperado = $this->efectivoDeEntrega($entrega);
+
+            if (bccomp($contado, '0', 2) > 0) {
+                MovimientoCaja::create([
+                    'empresa_id' => $empresa->id,
+                    'arqueo_caja_id' => $caja->id,
+                    'user_id' => $usuario->id,
+                    'tipo' => 'entrada',
+                    'motivo' => MotivoMovimientoCaja::LIQUIDACION_DELIVERY,
+                    'monto' => $contado,
+                    'concepto' => 'Delivery '.($entrega->venta?->ncf ?? '#'.$entrega->venta_id).': '.$entrega->turno?->motorista?->name,
+                ]);
+            }
+
+            $entrega->update([
+                'rendido_en' => now(),
+                'rendido_por' => $usuario->id,
+                'rendido_arqueo_id' => $caja->id,
+                'rendido_esperado' => $esperado,
+                'rendido_monto' => $contado,
+                'rendido_diferencia' => bcsub($contado, $esperado, 2),
+            ]);
+
+            return $entrega;
         });
     }
 

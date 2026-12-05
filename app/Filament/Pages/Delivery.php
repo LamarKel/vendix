@@ -166,6 +166,65 @@ class Delivery extends Page
             });
     }
 
+    public function rindeCadaEntrega(): bool
+    {
+        return (bool) $this->empresa()->config()->delivery_rendir_cada_entrega;
+    }
+
+    public function efectivoDeEntrega(\App\Models\EntregaDelivery $entrega): string
+    {
+        return app(DeliveryService::class)->efectivoDeEntrega($entrega);
+    }
+
+    /** El motorista vuelve y entrega el efectivo de una entrega: entra a la caja de quien lo recibe. */
+    public function rendirEntregaAction(): Action
+    {
+        return Action::make('rendirEntrega')
+            ->label('Recibir dinero')
+            ->icon(Heroicon::OutlinedBanknotes)
+            ->color('success')
+            ->size('sm')
+            ->modalHeading('Recibir dinero del motorista')
+            ->modalDescription(function (array $arguments) {
+                $e = \App\Models\EntregaDelivery::where('empresa_id', $this->empresa()->id)->with('venta')->find($arguments['entrega'] ?? 0);
+
+                return $e ? 'Debe entregar RD$ '.number_format((float) $this->efectivoDeEntrega($e), 2).' (lo cobrado menos el vuelto que llevó). Entra a tu caja.' : null;
+            })
+            ->modalWidth('sm')
+            ->modalSubmitActionLabel('Recibir')
+            ->fillForm(function (array $arguments) {
+                $e = \App\Models\EntregaDelivery::where('empresa_id', $this->empresa()->id)->with('venta')->find($arguments['entrega'] ?? 0);
+
+                return ['contado' => $e ? $this->efectivoDeEntrega($e) : null];
+            })
+            ->schema([
+                TextInput::make('contado')->label('Efectivo que entregó')->prefix('RD$')->numeric()->minValue(0)->required(),
+            ])
+            ->action(function (array $data, array $arguments, Action $action) {
+                $arqueo = $this->arqueo();
+                if ($arqueo === null) {
+                    Notification::make()->title('Abre tu caja primero: el dinero del motorista entra a ella.')->danger()->send();
+                    $action->halt();
+
+                    return;
+                }
+
+                try {
+                    $e = app(DeliveryService::class)->rendirEntrega($this->empresa(), (int) ($arguments['entrega'] ?? 0), $arqueo, auth()->user(), (string) $data['contado']);
+                } catch (\Throwable $ex) {
+                    Notification::make()->title(MensajeError::para($ex))->danger()->send();
+                    $action->halt();
+
+                    return;
+                }
+
+                $dif = (float) $e->rendido_diferencia;
+                Notification::make()->title('Dinero recibido')
+                    ->body($dif == 0.0 ? 'Cuadró exacto.' : ($dif > 0 ? 'Sobrante: RD$ '.number_format($dif, 2) : 'Faltante: RD$ '.number_format(abs($dif), 2)))
+                    ->{$dif < 0 ? 'danger' : 'success'}()->send();
+            });
+    }
+
     public function cerrarTurnoAction(): Action
     {
         return Action::make('cerrarTurno')
@@ -183,7 +242,7 @@ class Delivery extends Page
                 $r = $this->resumenDe($turno);
 
                 return 'Fondo RD$ '.number_format((float) $r['fondo'], 2)
-                    .' + efectivo cobrado RD$ '.number_format((float) $r['efectivo_cobrado'], 2)
+                    .' + efectivo sin entregar RD$ '.number_format((float) $r['efectivo_cobrado'], 2)
                     .' = debe entregar RD$ '.number_format((float) $r['esperado'], 2)
                     .($r['abiertas'] > 0 ? " · Quedan {$r['abiertas']} entrega(s) sin terminar." : '');
             })

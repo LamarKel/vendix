@@ -225,6 +225,45 @@ class DeliveryTest extends TestCase
         $this->assertCount(1, $c->get('carrito'));
     }
 
+    public function test_con_rendir_cada_entrega_el_motorista_entrega_el_dinero_al_volver(): void
+    {
+        $this->empresaDefault->config()->update(['delivery_rendir_cada_entrega' => true]);
+        $this->empresaDefault->refresh();
+        $servicio = app(DeliveryService::class);
+
+        $arqueo = app(ArqueoCajaService::class)->abrir('2000', $this->admin->id, $this->empresaDefault);
+        $turno = $servicio->abrirTurno($this->empresaDefault, $arqueo, $this->admin, $this->motorista->id, '500');
+
+        // Paga con 200 una venta de 118: el motorista lleva 82 de vuelto y debe traer 118.
+        $venta = $this->ventaDelivery($turno, $arqueo->id, true, '200.00');
+        $entrega = EntregaDelivery::where('venta_id', $venta->id)->first();
+        $servicio->cambiarEstado($this->empresaDefault, $entrega->id, EstadoEntrega::ENTREGADO, $this->admin);
+
+        $this->assertSame('118.00', $servicio->efectivoSinRendir($turno->fresh()));
+
+        // Mientras deba, no se le asigna otro delivery.
+        try {
+            $this->ventaDelivery($turno, $arqueo->id, true);
+            $this->fail('Debió negarse a asignar otro delivery.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('debe RD$ 118.00', $e->getMessage());
+        }
+
+        $antes = app(ArqueoCajaService::class)->resumen($arqueo->fresh())['efectivo_esperado'];
+        $rendida = $servicio->rendirEntrega($this->empresaDefault, $entrega->id, $arqueo->fresh(), $this->admin, '110');
+        $this->assertSame('-8.00', (string) $rendida->rendido_diferencia);
+        $this->assertSame(bcadd($antes, '110', 2), app(ArqueoCajaService::class)->resumen($arqueo->fresh())['efectivo_esperado']);
+
+        // Al cuadrar ya no se le pide lo rendido: solo el fondo.
+        $r = $servicio->resumen($turno->fresh());
+        $this->assertSame('500.00', $r['esperado']);
+        $this->assertSame('110.00', $r['rendido']);
+
+        // No se rinde dos veces, y ya puede salir otra vez.
+        $this->expectException(RuntimeException::class);
+        $servicio->rendirEntrega($this->empresaDefault, $entrega->id, $arqueo->fresh(), $this->admin, '118');
+    }
+
     public function test_la_pantalla_delivery_solo_muestra_turnos_de_mi_empresa(): void
     {
         $otra = Empresa::factory()->create();

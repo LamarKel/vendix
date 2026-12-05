@@ -44,7 +44,10 @@
           </div>
           <div class="dl-cifras">
             <div class="dl-cifra"><span class="dl-muted">Fondo</span><b>RD$ {{ number_format((float) $r['fondo'], 2) }}</b></div>
-            <div class="dl-cifra"><span class="dl-muted">Efectivo cobrado</span><b>RD$ {{ number_format((float) $r['efectivo_cobrado'], 2) }}</b></div>
+            <div class="dl-cifra"><span class="dl-muted">Efectivo sin entregar</span><b>RD$ {{ number_format((float) $r['efectivo_cobrado'], 2) }}</b></div>
+            @if ((float) $r['rendido'] > 0)
+              <div class="dl-cifra"><span class="dl-muted">Ya entregó</span><b>RD$ {{ number_format((float) $r['rendido'], 2) }}</b></div>
+            @endif
             <div class="dl-cifra"><span class="dl-muted">Debe traer</span><b>RD$ {{ number_format((float) $r['esperado'], 2) }}</b></div>
           </div>
 
@@ -66,6 +69,18 @@
                     · pagado en caja
                   @endif
                 </span>
+                @if ($e->estado === \App\Enums\EstadoEntrega::ENTREGADO && $e->cobra_motorista)
+                  @if ($e->rendido_en)
+                    <span class="dl-muted" style="font-size:.8rem">Entregó RD$ {{ number_format((float) $e->rendido_monto, 2) }} · {{ $e->rendido_en->format('h:i A') }}
+                      @if ((float) $e->rendido_diferencia < 0)<strong style="color:#B91C1C"> (faltó {{ number_format(abs((float) $e->rendido_diferencia), 2) }})</strong>@endif
+                    </span>
+                  @elseif ((float) $this->efectivoDeEntrega($e) > 0)
+                    <span style="display:flex;gap:.4rem;align-items:center">
+                      @if ($this->rindeCadaEntrega())<strong style="font-size:.8rem;color:#B45309">Debe RD$ {{ number_format((float) $this->efectivoDeEntrega($e), 2) }}</strong>@endif
+                      {{ ($this->rendirEntregaAction)(['entrega' => $e->id]) }}
+                    </span>
+                  @endif
+                @endif
                 @if ($e->estado->abierta())
                   <span style="display:flex;gap:.3rem">
                     @if ($e->estado === \App\Enums\EstadoEntrega::PENDIENTE)

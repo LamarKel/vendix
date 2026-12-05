@@ -209,7 +209,12 @@ misma transacción que la venta. El efectivo de lo que cobra el motorista NO cue
 (`ArqueoCajaService::resumen`, `efectivo_en_delivery`). Estados pendiente → en camino → entregado |
 devuelto (devuelto anula la venta). Cerrar (`delivery.gestionar`) exige no tener entregas abiertas;
 esperado = fondo + efectivo neto cobrado; lo contado ENTRA a la caja de quien cierra
-(`LIQUIDACION_DELIVERY`) y queda la diferencia. Ferretería no usa esto: usa Despachos.
+(`LIQUIDACION_DELIVERY`) y queda la diferencia. Configurable (Ajustes de facturación → Delivery,
+`empresa_configuracion.delivery_rendir_cada_entrega`): encendido, el motorista rinde el efectivo de
+cada entrega al volver (`DeliveryService::rendirEntrega()`, botón "Recibir dinero": entra como
+`LIQUIDACION_DELIVERY` a la caja de quien recibe y se anota en `entregas_delivery.rendido_*`) y
+`asignar()` no le da otro delivery mientras deba (`efectivoSinRendir()`); lo rendido ya no se pide al
+cuadrar. "Recibir dinero" también funciona con la opción apagada. Ferretería no usa esto: usa Despachos.
 
 ### Despachos (ferretería)
 

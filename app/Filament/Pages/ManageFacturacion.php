@@ -74,6 +74,7 @@ class ManageFacturacion extends Page
             'color_accent_pos' => $config->color_accent_pos,
             'compras_a_recepcion' => $config->compras_a_recepcion,
             'requisicion_sucursal_requiere_aprobacion' => $config->requisicion_sucursal_requiere_aprobacion,
+            'delivery_rendir_cada_entrega' => $config->delivery_rendir_cada_entrega,
             'dias_alerta_recepcion' => $config->dias_alerta_recepcion,
             'antirrobo_umbral_anulaciones' => $config->antirrobo_umbral_anulaciones,
             'antirrobo_umbral_descuentos' => $config->antirrobo_umbral_descuentos,
@@ -231,6 +232,17 @@ class ManageFacturacion extends Page
                         TextInput::make('dias_alerta_recepcion')
                             ->label('Avisar si hay mercancía en recepción sin ubicar por más de (días)')
                             ->numeric()->integer()->minValue(1)->maxValue(60)->required(),
+                    ]),
+
+                Section::make('Delivery')
+                    ->description('Cuándo devuelve el motorista el dinero que cobra.')
+                    ->columnSpanFull()
+                    ->visible(fn () => Filament::getTenant()?->tieneModulo(\App\Enums\Modulo::VENTAS_DELIVERY) ?? false)
+                    ->schema([
+                        Toggle::make('delivery_rendir_cada_entrega')
+                            ->label('El motorista rinde el dinero de cada entrega al volver')
+                            ->helperText('Encendido: al regresar entrega el efectivo de lo que cobró y la caja lo recibe ("Recibir dinero" en Ventas → Delivery); no se le puede asignar otro delivery mientras deba dinero. Apagado: se queda con el efectivo y lo entrega todo al cuadrar el turno.')
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Control antirrobo')

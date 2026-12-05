@@ -837,3 +837,17 @@
 .fi-resource-list-records-page .fi-breadcrumbs {
     display: none;
 }
+
+/* Filas de tabla de ~36px (Filament trae 1rem arriba y abajo en cada texto: ~56px). */
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-cell {
+    padding-block: 0;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-text:not(.fi-inline),
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-icon:not(.fi-inline),
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-toggle:not(.fi-inline),
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-image:not(.fi-inline) {
+    padding-block: 0.4rem;
+}
+.fi-main:not(:has(.pos-screen, .post)) .fi-ta-actions-cell .fi-ta-actions {
+    padding-block: 0.2rem;
+}

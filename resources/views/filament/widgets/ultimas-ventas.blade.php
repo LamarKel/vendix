@@ -25,7 +25,9 @@
 
                     <div class="ultimas-ventas-item-monto">
                         <span class="ultimas-ventas-monto">{{ \Illuminate\Support\Number::currency((float) $venta->total, 'DOP') }}</span>
-                        <span class="badge-estado {{ $badge['class'] }}">{{ $badge['label'] }}</span>
+                        @if ($badge['label'] !== 'No aplica')
+                            <span class="badge-estado {{ $badge['class'] }}">{{ $badge['label'] }}</span>
+                        @endif
                     </div>
                 </li>
             @endforeach

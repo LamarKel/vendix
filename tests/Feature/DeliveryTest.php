@@ -192,6 +192,24 @@ class DeliveryTest extends TestCase
         $c->assertSet('esDelivery', false);
     }
 
+    public function test_la_cajera_en_caja_puede_mandar_una_venta_a_delivery(): void
+    {
+        $arqueoAdmin = app(ArqueoCajaService::class)->abrir('2000', $this->admin->id, $this->empresaDefault);
+        $turno = app(DeliveryService::class)->abrirTurno($this->empresaDefault, $arqueoAdmin, $this->admin, $this->motorista->id, '0');
+        app(ArqueoCajaService::class)->abrir('1000', $this->cajera->id, $this->empresaDefault);
+
+        Livewire::actingAs($this->cajera)->test(\App\Filament\Pages\Caja::class)
+            ->assertSee('Delivery')
+            ->call('agregarProducto', $this->producto()->id)
+            ->set('esDelivery', true)
+            ->set('deliveryDireccion', 'Los Jardines, casa 4')
+            ->set('tipoComprobante', TipoComprobante::FACTURA_CONSUMO->value)
+            ->set('formaPago', 'efectivo')->set('montoEfectivo', '500')
+            ->call('cobrar');
+
+        $this->assertSame($turno->id, EntregaDelivery::first()?->turno_delivery_id);
+    }
+
     public function test_la_pantalla_delivery_solo_muestra_turnos_de_mi_empresa(): void
     {
         $otra = Empresa::factory()->create();

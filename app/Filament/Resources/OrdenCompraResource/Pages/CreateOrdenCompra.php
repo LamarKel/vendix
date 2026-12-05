@@ -33,21 +33,18 @@ class CreateOrdenCompra extends CreateRecord
         $proveedorId = request()->query('proveedor_id');
         $productoIds = array_filter(explode(',', (string) request()->query('producto_ids', '')));
 
-        if (blank($proveedorId)) {
+        if (blank($proveedorId) && $productoIds === []) {
             return;
         }
 
-        // Los ids vienen de la URL: solo proveedor y productos de la empresa activa.
+        // Los ids vienen de la URL: solo proveedor y productos de la empresa activa. Sin proveedor
+        // (Stock bajo → "Sin proveedor asignado") se cargan las líneas y se elige en el formulario.
         $empresaId = Filament::getTenant()->id;
-        $proveedor = Proveedor::where('empresa_id', $empresaId)->find($proveedorId);
-
-        if ($proveedor === null) {
-            return;
-        }
+        $proveedor = blank($proveedorId) ? null : Proveedor::where('empresa_id', $empresaId)->find($proveedorId);
 
         $lineas = [];
         foreach (Producto::where('empresa_id', $empresaId)->whereIn('id', $productoIds)->get() as $producto) {
-            $pivot = $producto->proveedores()->where('proveedores.id', $proveedor->id)->first()?->pivot;
+            $pivot = $proveedor ? $producto->proveedores()->where('proveedores.id', $proveedor->id)->first()?->pivot : null;
 
             $lineas[(string) Str::uuid()] = [
                 'producto_id' => $producto->id,
@@ -60,7 +57,7 @@ class CreateOrdenCompra extends CreateRecord
         // estado propio (Select de producto) que solo se hidratan pasando por fill().
         $this->form->fill([
             ...$this->data,
-            'proveedor_id' => $proveedor->id,
+            'proveedor_id' => $proveedor?->id,
             'lineas' => $lineas,
         ]);
     }

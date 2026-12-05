@@ -627,6 +627,9 @@
           </div>
         @endif
 
+        {{-- Delivery (o despacho en ferretería): misma lógica que Facturación y Caja. --}}
+        @include('filament.pages.partials.delivery-pos', ['clase' => 'pt-seccion'])
+
         {{-- Saldo a favor --}}
         @if ($clienteId && auth()->user()->can('clientes.saldo_favor'))
           @php $saldoDisp = $this->saldoFavorCliente(); @endphp

@@ -76,6 +76,11 @@ class MovimientoInventarioResource extends Resource
     {
         return $table
             ->columns([
+                TextColumn::make('producto.codigo')
+                    ->label('Código')
+                    ->searchable()
+                    ->toggleable(),
+
                 TextColumn::make('producto.nombre')
                     ->label('Producto')
                     ->searchable()
@@ -115,10 +120,10 @@ class MovimientoInventarioResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('stock_nuevo')
-                    ->label('Stock nuevo')
+                    ->label('Existencia después')
                     ->numeric(decimalPlaces: 2)
                     ->alignEnd()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(),
 
                 // Marca de "vender sin stock": esta salida dejó el producto en negativo.
                 TextColumn::make('dejo_stock_negativo')

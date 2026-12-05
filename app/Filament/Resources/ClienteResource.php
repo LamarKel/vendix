@@ -166,7 +166,7 @@ class ClienteResource extends Resource
                 TextColumn::make('telefono')
                     ->label('Teléfono')
                     ->placeholder('—')
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(),
 
                 TextColumn::make('email')
                     ->label('Correo')

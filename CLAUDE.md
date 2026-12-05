@@ -202,7 +202,7 @@ PIN de un supervisor (queda en `autorizado_por`). Acción `movimientoCaja` en lo
 `App\Services\DeliveryService` + página Ventas → Delivery (`Modulo::VENTAS_DELIVERY`). El motorista
 (`users.es_motorista`) tiene un turno (`turnos_delivery`, uno abierto por motorista): al abrirlo el
 fondo de cambio SALE de la caja de quien abre (movimiento `FONDO_DELIVERY`). En el POS se marca
-"Delivery" (`delivery.asignar`): motorista, dirección, si cobra él; el cargo es el producto de
+"Delivery" (`delivery.asignar`, en Facturación, Caja y POS táctil: partial `delivery-pos`): motorista, dirección, si cobra él; el cargo es el producto de
 servicio `ENVIO` de la empresa (su precio = cargo) y la entrega (`entregas_delivery`) se liga en la
 misma transacción que la venta. El efectivo de lo que cobra el motorista NO cuenta en la caja
 (`ArqueoCajaService::resumen`, `efectivo_en_delivery`). Estados pendiente → en camino → entregado |

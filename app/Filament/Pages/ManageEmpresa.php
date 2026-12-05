@@ -19,6 +19,9 @@ use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\QueryException;
@@ -106,6 +109,8 @@ class ManageEmpresa extends Page
             ->statePath('data')
             ->columns(2)
             ->components([
+                Tabs::make('empresa')->columnSpanFull()->persistTabInQueryString()->tabs([
+                Tab::make('General')->icon('heroicon-o-building-storefront')->columns(2)->components([
                 TextInput::make('razon_social')
                     ->label('Razón social')
                     ->required()
@@ -150,12 +155,13 @@ class ManageEmpresa extends Page
                     ->disk('public')
                     ->directory('logos')
                     ->columnSpanFull(),
+                ]),
 
-                Section::make('Integración e-CF (PAC)')
-                    ->description('Credenciales del proveedor autorizado de servicios (PAC) para emitir e-CF ante la DGII.')
+                Tab::make('e-CF (PAC)')->icon('heroicon-o-document-check')
                     ->columnSpanFull()
                     ->columns(2)
                     ->components([
+                        Text::make('Credenciales del proveedor autorizado de servicios (PAC) para emitir e-CF ante la DGII.')->color('gray')->columnSpanFull(),
                         TextInput::make('dgii_api_key')
                             ->label('API Key del PAC')
                             ->password()
@@ -183,12 +189,11 @@ class ManageEmpresa extends Page
                             ->maxLength(255),
                     ]),
 
-                Section::make('Correo (Gmail) para enviar documentos')
-                    ->description('Las órdenes de compra salen desde este correo y el proveedor te responde aquí. En Gmail: activa la verificación en dos pasos y crea una "contraseña de aplicación" (myaccount.google.com/apppasswords); pega esa clave de 16 letras, no tu contraseña normal.')
+                Tab::make('Correo')->icon('heroicon-o-envelope')
                     ->columnSpanFull()
                     ->columns(2)
-                    ->collapsible()
                     ->components([
+                        Text::make('Las órdenes de compra salen desde este correo y el proveedor te responde aquí. En Gmail: activa la verificación en dos pasos y crea una "contraseña de aplicación" (myaccount.google.com/apppasswords); pega esa clave de 16 letras, no tu contraseña normal.')->color('gray')->columnSpanFull(),
                         TextInput::make('correo_usuario')
                             ->label('Correo Gmail')
                             ->email()
@@ -211,11 +216,11 @@ class ManageEmpresa extends Page
                             ->placeholder('587'),
                     ]),
 
-                Section::make('Certificado digital (.p12)')
-                    ->description('Firma las solicitudes ante el PAC. Se guarda en almacenamiento privado y no puede descargarse ni previsualizarse desde aquí; solo puede reemplazarse.')
+                Tab::make('Certificado')->icon('heroicon-o-key')
                     ->columnSpanFull()
                     ->columns(2)
                     ->components([
+                        Text::make('Firma las solicitudes ante el PAC. Se guarda en almacenamiento privado y no puede descargarse ni previsualizarse desde aquí; solo puede reemplazarse.')->color('gray')->columnSpanFull(),
                         TextEntry::make('certificado_estado')
                             ->label('Estado actual')
                             ->state(fn () => $this->estadoCertificado())
@@ -246,11 +251,11 @@ class ManageEmpresa extends Page
                             ->helperText('Requerida para validar el archivo subido. Se guarda cifrada.'),
                     ]),
 
-                Section::make('Licencia')
-                    ->description('Clave de licencia asignada a esta empresa. Cuando la validación de licencias está activada (LICENSE_ENABLED=true), el sistema verifica periódicamente que la licencia sea válida.')
+                Tab::make('Licencia')->icon('heroicon-o-shield-check')
                     ->columnSpanFull()
                     ->visible(fn () => app(LicenseService::class)->isEnabled())
                     ->components([
+                        Text::make('Clave de licencia asignada a esta empresa. Cuando la validación de licencias está activada (LICENSE_ENABLED=true), el sistema verifica periódicamente que la licencia sea válida.')->color('gray')->columnSpanFull(),
                         TextEntry::make('license_estado')
                             ->label('Estado de la licencia')
                             ->state(fn () => $this->estadoLicencia())
@@ -261,6 +266,7 @@ class ManageEmpresa extends Page
                             ->maxLength(255)
                             ->helperText('La clave proporcionada por el proveedor para esta empresa.'),
                     ]),
+                ]),
             ]);
     }
 

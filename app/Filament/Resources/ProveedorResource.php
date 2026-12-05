@@ -19,6 +19,8 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
@@ -56,8 +58,9 @@ class ProveedorResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(2)->components([
+            Tabs::make('proveedor')->columnSpanFull()->persistTabInQueryString()->tabs([
 
-            Section::make('Identificación Fiscal')
+            Tab::make('Fiscal')->icon('heroicon-o-identification')
                 ->columnSpanFull()
                 ->columns(2)
                 ->schema([
@@ -76,7 +79,6 @@ class ProveedorResource extends Resource
                         ->suffixAction(
                             Action::make('buscar_dgii')
                                 ->label('Buscar en DGII')
-                                ->icon('heroicon-o-magnifying-glass')
                                 ->action(function ($get, $set) {
                                     $rnc = preg_replace('/[^0-9]/', '', $get('rnc') ?? '');
 
@@ -135,7 +137,7 @@ class ProveedorResource extends Resource
                         ->columnSpanFull(),
                 ]),
 
-            Section::make('Información General')
+            Tab::make('General')->icon('heroicon-o-building-office')
                 ->columnSpanFull()
                 ->columns(2)
                 ->schema([
@@ -154,7 +156,7 @@ class ProveedorResource extends Resource
                         ->maxLength(255),
                 ]),
 
-            Section::make('Contacto')
+            Tab::make('Contacto')->icon('heroicon-o-phone')
                 ->columnSpanFull()
                 ->columns(2)
                 ->schema([
@@ -176,13 +178,14 @@ class ProveedorResource extends Resource
                         ->columnSpanFull(),
                 ]),
 
-            Section::make('Estado del Registro')
+            Tab::make('Estado')->icon('heroicon-o-check-circle')
                 ->columnSpanFull()
                 ->schema([
                     Toggle::make('activo')
                         ->label('Activo en el sistema')
                         ->default(true),
                 ]),
+            ]),
         ]);
     }
 

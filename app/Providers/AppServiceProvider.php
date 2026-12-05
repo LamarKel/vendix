@@ -157,6 +157,10 @@ class AppServiceProvider extends ServiceProvider
             )->by($nombre.':'.$por($request)));
         }
 
+        // PC de respaldo: copia cada minuto, por páginas; por nodo (su token), no por IP.
+        RateLimiter::for('respaldo', fn (Request $request) => Limit::perMinute(120)
+            ->by('respaldo:'.sha1((string) $request->bearerToken())));
+
         // Todas las acciones de Livewire (panel, POS, pantalla del cliente) pasan por esta ruta.
         Livewire::setUpdateRoute(fn ($handle) => Route::post('/livewire/update', $handle)
             ->middleware(['web', 'throttle:livewire']));

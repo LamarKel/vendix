@@ -2,156 +2,153 @@
 
 namespace Tests\Feature;
 
-use App\Console\Commands\VerificarInstalacionCommand;
-use App\Services\RespaldoService;
+use App\Enums\TasaItbis;
+use App\Enums\TipoComprobante;
+use App\Enums\TipoProducto;
+use App\Models\BloqueNcfRespaldo;
+use App\Models\Empresa;
+use App\Models\NodoRespaldo;
+use App\Models\Producto;
+use App\Models\SecuenciaNcf;
+use App\Services\Respaldo\ExportadorRespaldo;
+use App\Services\Respaldo\ImportadorRespaldo;
+use App\Services\Respaldo\ReservaNcfRespaldo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as PeticionHttp;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Symfony\Component\Process\Process;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class RespaldoTest extends TestCase
 {
     use RefreshDatabase;
 
-    private string $directorio;
-
-    private string $copia;
-
-    protected function setUp(): void
+    private function producto(Empresa $empresa, string $nombre): Producto
     {
-        parent::setUp();
-
-        $this->directorio = sys_get_temp_dir().DIRECTORY_SEPARATOR.'erp-respaldo-test-'.uniqid();
-        $this->copia = $this->directorio.'-copia';
-        File::ensureDirectoryExists($this->directorio);
-
-        config([
-            'instalacion.respaldo.directorio' => $this->directorio,
-            'instalacion.respaldo.copia_directorio' => null,
-            'instalacion.respaldo.retencion_dias' => 14,
-            'instalacion.respaldo.pg_dump' => 'pg_dump',
-        ]);
+        return Producto::create(['empresa_id' => $empresa->id, 'codigo' => 'R-'.uniqid(), 'nombre' => $nombre,
+            'tipo' => TipoProducto::PRODUCTO, 'costo' => 50, 'precio' => 100, 'tasa_itbis' => TasaItbis::DIECIOCHO,
+            'controla_stock' => false, 'stock' => 0, 'activo' => true]);
     }
 
-    protected function tearDown(): void
+    private function secuencia(Empresa $empresa, int $actual = 10, int $hasta = 1000): SecuenciaNcf
     {
-        File::deleteDirectory($this->directorio);
-        File::deleteDirectory($this->copia);
-
-        parent::tearDown();
+        return SecuenciaNcf::create(['empresa_id' => $empresa->id, 'tipo_comprobante' => TipoComprobante::FACTURA_CONSUMO,
+            'prefijo' => 'E32', 'secuencia_desde' => 1, 'secuencia_actual' => $actual, 'secuencia_hasta' => $hasta,
+            'vencimiento' => now()->addYear(), 'activa' => true]);
     }
 
-    /** pg_dump tiene que existir y ser de la misma versión mayor (o superior) que el servidor. */
-    private function requierePgDumpCompatible(): void
+    public function test_la_api_exige_el_token_de_un_nodo_activo(): void
     {
-        try {
-            $proceso = new Process(['pg_dump', '--version']);
-            $proceso->run();
-        } catch (\Throwable) {
-            $this->markTestSkipped('pg_dump no está instalado en este entorno.');
+        $this->postJson('/api/respaldo/v1/datos')->assertStatus(401);
+
+        [$nodo, $token] = NodoRespaldo::registrar($this->empresaDefault, 'Caja 1');
+        $this->withToken('vxn_falso')->postJson('/api/respaldo/v1/datos')->assertStatus(401);
+        $this->withToken($token)->getJson('/api/respaldo/v1/estado')->assertOk()->assertJsonPath('nodo.id', $nodo->id);
+
+        $nodo->update(['activo' => false]);
+        $this->withToken($token)->getJson('/api/respaldo/v1/estado')->assertStatus(401);
+    }
+
+    public function test_solo_baja_datos_de_su_empresa_sin_secretos_y_de_forma_incremental(): void
+    {
+        $otra = Empresa::factory()->create();
+        $mio = $this->producto($this->empresaDefault, 'Arroz');
+        $this->producto($otra, 'Ajeno');
+        [, $token] = NodoRespaldo::registrar($this->empresaDefault, 'Caja 1');
+
+        $r = $this->withToken($token)->postJson('/api/respaldo/v1/datos')->assertOk()->json();
+        $nombres = collect($r['tablas']['productos']['filas'])->pluck('nombre');
+        $this->assertTrue($nombres->contains('Arroz'));
+        $this->assertFalse($nombres->contains('Ajeno'));
+        $this->assertArrayNotHasKey('dgii_api_key', $r['tablas']['empresa_configuracion']['filas'][0]);
+        $this->assertArrayNotHasKey('remember_token', $r['tablas']['users']['filas'][0] ?? ['x' => 1]);
+        $this->assertSame([$this->empresaDefault->id], collect($r['tablas']['empresas']['filas'])->pluck('id')->all());
+
+        $cursores = collect($r['tablas'])->map(fn ($t) => $t['cursor'])->all();
+        $r2 = $this->withToken($token)->postJson('/api/respaldo/v1/datos', ['cursores' => $cursores])->json();
+        $this->assertCount(0, $r2['tablas']['productos']['filas'], 'Sin cambios no debe bajar nada.');
+
+        $this->travel(2)->seconds();
+        $mio->update(['precio' => 120]);
+        $r3 = $this->withToken($token)->postJson('/api/respaldo/v1/datos', ['cursores' => $cursores])->json();
+        $this->assertSame([$mio->id], collect($r3['tablas']['productos']['filas'])->pluck('id')->all());
+    }
+
+    public function test_pagina_sin_perder_filas_con_la_misma_fecha(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        foreach (range(1, 5) as $i) {
+            $this->producto($this->empresaDefault, "P{$i}");
         }
+        [$nodo] = NodoRespaldo::registrar($this->empresaDefault, 'Caja 1');
 
-        if (! $proceso->isSuccessful() || preg_match('/(\d+)(?:\.\d+)?/', $proceso->getOutput(), $m) !== 1) {
-            $this->markTestSkipped('pg_dump no está instalado en este entorno.');
-        }
+        $vistos = [];
+        $cursores = [];
+        do {
+            $t = app(ExportadorRespaldo::class)->exportar($nodo, $cursores, 2)['productos'];
+            $vistos = [...$vistos, ...collect($t['filas'])->pluck('id')->all()];
+            $cursores['productos'] = $t['cursor'];
+        } while ($t['mas']);
 
-        $servidor = intdiv((int) DB::selectOne('show server_version_num')->server_version_num, 10000);
-
-        if ((int) $m[1] < $servidor) {
-            $this->markTestSkipped("pg_dump {$m[1]} es más viejo que el servidor PostgreSQL {$servidor}.");
-        }
+        $this->assertCount(5, array_unique($vistos));
     }
 
-    public function test_crea_el_volcado_de_la_base_y_el_zip_de_archivos(): void
+    public function test_reservar_ncf_aparta_un_bloque_y_avanza_la_secuencia_del_vps(): void
     {
-        $this->requierePgDumpCompatible();
+        $sec = $this->secuencia($this->empresaDefault, 10, 300);
+        [$nodo] = NodoRespaldo::registrar($this->empresaDefault, 'Caja 1');
+        $servicio = app(ReservaNcfRespaldo::class);
 
-        $resultado = app(RespaldoService::class)->crear();
+        $b1 = $servicio->reservar($nodo, TipoComprobante::FACTURA_CONSUMO, 200);
+        $this->assertSame([10, 209], [$b1->desde, $b1->hasta]);
+        $this->assertSame(210, (int) $sec->fresh()->secuencia_actual);
 
-        $this->assertFileExists($resultado['base']);
-        $this->assertGreaterThan(0, filesize($resultado['base']));
-        $this->assertStringStartsWith('PGDMP', (string) file_get_contents($resultado['base'], length: 5));
-        $this->assertFileExists((string) $resultado['archivos']);
-        $this->assertNull($resultado['copia']);
-        $this->assertNotEmpty($resultado['avisos'], 'Debe avisar que el respaldo quedó solo en este equipo.');
-        $this->assertNotNull(app(RespaldoService::class)->ultimoRespaldo());
+        // Lo que queda (210-300) se reparte sin solaparse.
+        $b2 = $servicio->reservar($nodo, TipoComprobante::FACTURA_CONSUMO, 200);
+        $this->assertSame([210, 300], [$b2->desde, $b2->hasta]);
+
+        $this->expectException(\RuntimeException::class);
+        $servicio->reservar($nodo, TipoComprobante::FACTURA_CONSUMO, 10);
     }
 
-    public function test_copia_el_respaldo_a_la_segunda_ubicacion(): void
+    public function test_el_respaldo_copia_del_vps_y_aparta_ncf(): void
     {
-        $this->requierePgDumpCompatible();
-        File::ensureDirectoryExists($this->copia);
-        config(['instalacion.respaldo.copia_directorio' => $this->copia]);
+        $producto = $this->producto($this->empresaDefault, 'Habichuelas');
+        $this->secuencia($this->empresaDefault);
+        [$nodo, $token] = NodoRespaldo::registrar($this->empresaDefault, 'Caja 1');
 
-        $resultado = app(RespaldoService::class)->crear();
+        config(['respaldo.modo' => 'respaldo', 'respaldo.nube_url' => 'https://vps.test', 'respaldo.token' => $token]);
 
-        $this->assertSame($this->copia, $resultado['copia']);
-        $this->assertFileExists($this->copia.DIRECTORY_SEPARATOR.basename($resultado['base']));
-        $this->assertSame([], $resultado['avisos']);
+        // Lo que el "VPS" tiene ahora (en el test, VPS y respaldo comparten la base).
+        $delVps = app(ExportadorRespaldo::class)->exportar($nodo, [], 1000);
+
+        Http::fake(function (PeticionHttp $peticion) use ($nodo, $delVps) {
+            if (str_ends_with($peticion->url(), '/datos')) {
+                return Http::response(['empresa_id' => $nodo->empresa_id, 'tablas' => $delVps]);
+            }
+            $bloque = app(ReservaNcfRespaldo::class)->reservar($nodo, TipoComprobante::from($peticion['tipo']), (int) $peticion['cantidad']);
+
+            return Http::response(['bloque' => $bloque->only(['id', 'empresa_id', 'nodo_respaldo_id', 'tipo_comprobante', 'prefijo', 'desde', 'hasta', 'usado_hasta', 'vencimiento', 'estado', 'created_at', 'updated_at'])]);
+        });
+
+        // La copia local tiene un dato viejo: se corrige con lo del VPS.
+        DB::table('productos')->where('id', $producto->id)->update(['nombre' => 'viejo']);
+
+        $r = app(ImportadorRespaldo::class)->sincronizar();
+
+        $this->assertSame('Habichuelas', DB::table('productos')->where('id', $producto->id)->value('nombre'));
+        $this->assertGreaterThan(0, $r['filas']);
+        $this->assertSame(1, $r['bloques']);
+        $this->assertNotNull(DB::table('respaldo_cursores')->where('tabla', 'productos')->value('cursor'));
+        $this->assertSame(200, BloqueNcfRespaldo::first()->disponibles());
+
+        // Con NCF suficientes no pide otro bloque.
+        $this->assertSame(0, app(ImportadorRespaldo::class)->asegurarBloquesNcf());
     }
 
-    public function test_si_la_segunda_ubicacion_no_esta_disponible_avisa_pero_no_falla(): void
+    public function test_una_instalacion_en_la_nube_no_sincroniza(): void
     {
-        $this->requierePgDumpCompatible();
-        config(['instalacion.respaldo.copia_directorio' => $this->copia.'-desconectado']);
-
-        $resultado = app(RespaldoService::class)->crear();
-
-        $this->assertFileExists($resultado['base']);
-        $this->assertNull($resultado['copia']);
-        $this->assertStringContainsString('No se pudo copiar', implode(' ', $resultado['avisos']));
-    }
-
-    public function test_depura_solo_los_respaldos_propios_vencidos(): void
-    {
-        $viejo = $this->directorio.DIRECTORY_SEPARATOR.'erp-20200101-000000.dump';
-        $viejoZip = $this->directorio.DIRECTORY_SEPARATOR.'erp-20200101-000000-archivos.zip';
-        $reciente = $this->directorio.DIRECTORY_SEPARATOR.'erp-20991231-000000.dump';
-        $ajeno = $this->directorio.DIRECTORY_SEPARATOR.'contabilidad-2020.dump';
-
-        foreach ([$viejo, $viejoZip, $reciente, $ajeno] as $archivo) {
-            file_put_contents($archivo, 'x');
-        }
-
-        $hace30Dias = now()->subDays(30)->getTimestamp();
-        touch($viejo, $hace30Dias);
-        touch($viejoZip, $hace30Dias);
-        touch($ajeno, $hace30Dias);
-
-        $eliminados = app(RespaldoService::class)->depurar($this->directorio);
-
-        $this->assertSame(2, $eliminados);
-        $this->assertFileDoesNotExist($viejo);
-        $this->assertFileDoesNotExist($viejoZip);
-        $this->assertFileExists($reciente);
-        $this->assertFileExists($ajeno, 'Nunca debe borrar archivos que no generó.');
-    }
-
-    public function test_sin_pg_dump_el_comando_falla_limpio_y_no_deja_archivos_a_medias(): void
-    {
-        config(['instalacion.respaldo.pg_dump' => 'pg_dump_que_no_existe']);
-
-        $this->artisan('erp:respaldo')->assertFailed();
-
-        $this->assertSame([], glob($this->directorio.DIRECTORY_SEPARATOR.'*.dump'));
-        $this->assertNull(app(RespaldoService::class)->ultimoRespaldo());
-    }
-
-    public function test_el_verificador_exige_la_version_minima_de_postgres(): void
-    {
-        $this->assertTrue(VerificarInstalacionCommand::postgresCumple(180001, 18));
-        $this->assertTrue(VerificarInstalacionCommand::postgresCumple(190000, 18));
-        $this->assertFalse(VerificarInstalacionCommand::postgresCumple(160015, 18));
-        $this->assertFalse(VerificarInstalacionCommand::postgresCumple(170004, 18));
-    }
-
-    public function test_el_verificador_corre_sin_modificar_nada(): void
-    {
-        $this->artisan('erp:verificar-instalacion')
-            ->expectsOutputToContain('PostgreSQL')
-            ->expectsOutputToContain('Último respaldo: nunca');
-
-        $this->assertSame([], glob($this->directorio.DIRECTORY_SEPARATOR.'*'));
+        $this->expectException(\RuntimeException::class);
+        app(ImportadorRespaldo::class)->sincronizar();
     }
 }

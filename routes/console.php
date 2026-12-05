@@ -25,10 +25,13 @@ Schedule::command('license:refresh')
 
 // Red de seguridad del envío de e-CF: reencola los pendientes y consulta los "en proceso".
 // withoutOverlapping: si una corrida tarda (PAC lento), la siguiente no arranca encima.
-Schedule::command('ecf:procesar-pendientes')
-    ->everyFiveMinutes()
-    ->withoutOverlapping()
-    ->description('Reintentar e-CF pendientes y refrescar los que están en proceso');
+// El respaldo no tiene las claves del PAC: sus e-CF los envía el VPS cuando suben.
+if (config('respaldo.modo') !== 'respaldo') {
+    Schedule::command('ecf:procesar-pendientes')
+        ->everyFiveMinutes()
+        ->withoutOverlapping()
+        ->description('Reintentar e-CF pendientes y refrescar los que están en proceso');
+}
 
 // Respaldo diario de la base de datos y los archivos (logos, certificados). La hora por defecto
 // es a mediodía porque la PC de un negocio suele estar apagada de madrugada.
@@ -37,4 +40,13 @@ if (config('instalacion.respaldo.activo')) {
         ->dailyAt((string) config('instalacion.respaldo.hora', '12:30'))
         ->withoutOverlapping()
         ->description('Respaldo de la base de datos y archivos');
+}
+
+// PC de respaldo de la tienda (VENDIX_MODO=respaldo): copia del VPS cada minuto lo necesario para
+// vender sin internet y aparta NCF. En el VPS no corre.
+if (config('respaldo.modo') === 'respaldo') {
+    Schedule::command('respaldo:sincronizar')
+        ->everyMinute()
+        ->withoutOverlapping(5)
+        ->description('Copiar del VPS los datos para vender sin internet');
 }

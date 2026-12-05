@@ -253,6 +253,25 @@ viejos (borrador/enviada/aprobada) siguen abiertos por compatibilidad.
   en `$datos['origen']`, nunca el navegador; sin él queda `pos`. Las notas de crédito/débito
   heredan el de la venta que modifican. Un flujo nuevo que cobre debe agregar su caso.
 
+### Respaldo local sin internet (en construcción por fases)
+
+El VPS es SIEMPRE la fuente principal. Cada tienda puede tener una PC de respaldo
+(`VENDIX_MODO=respaldo`, `config/respaldo.php`) que copia del VPS lo necesario para vender y, si se
+va el internet, factura con NCF apartados; al volver, sube lo pendiente.
+
+- Fase 1 (hecha): copia VPS → respaldo. VPS: `nodos_respaldo` (token solo en hash,
+  `respaldo:crear-nodo {empresa} {nombre}` lo muestra una vez), API `routes/respaldo.php`
+  (`/api/respaldo/v1/{estado,datos,bloques-ncf}`, middleware `AutenticarNodoRespaldo`,
+  `throttle:respaldo`). `TablasRespaldo` define qué tablas viajan (orden padre → hijo, solo de la
+  empresa del nodo, nunca claves del PAC/certificado/correo). `ExportadorRespaldo` pagina por cursor
+  "updated_at|id"; `ImportadorRespaldo` guarda con los MISMOS ids del VPS (`respaldo:sincronizar`,
+  cada minuto solo en modo respaldo). `ReservaNcfRespaldo` aparta bloques
+  (`bloques_ncf_respaldo`) avanzando la secuencia del VPS con la fila bloqueada: nunca se repite un
+  NCF. En modo respaldo no corre `ecf:procesar-pendientes` (no tiene claves del PAC).
+- Pendiente: fase 2 (el respaldo hace de puente al VPS y atiende solo sin internet, aviso en
+  pantalla), fase 3 (cola de subida sin duplicados, ids propios para lo creado sin internet,
+  e-CF en contingencia enviados por el VPS), fase 4 (pruebas de cortes), fase 5 (instalador).
+
 ## Regla de tenancy para features nuevas
 
 Toda tabla de negocio nueva (cabecera) DEBE llevar, desde el primer commit que la crea:

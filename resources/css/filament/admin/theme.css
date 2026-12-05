@@ -851,3 +851,49 @@
 .fi-main:not(:has(.pos-screen, .post)) .fi-ta-actions-cell .fi-ta-actions {
     padding-block: 0.2rem;
 }
+
+/* Pantallas de documento tipo SAP (Compra): cabecera compacta fija y solo la tabla del detalle
+   se desplaza. */
+.fi-main .erp-cabecera .fi-fo-field-label-content,
+.fi-main .erp-cabecera .fi-in-entry-label {
+    font-size: 0.72rem;
+    color: rgb(75 85 99);
+}
+.fi-main .erp-cabecera .fi-grid {
+    row-gap: 0.4rem;
+}
+.fi-main .erp-cabecera .fi-fo-field {
+    gap: 0.15rem;
+}
+.fi-main .erp-totales {
+    font-weight: 600;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+}
+.fi-main .erp-tabla-scroll.fi-fo-table-repeater,
+.fi-main .erp-tabla-scroll .fi-fo-table-repeater {
+    max-height: calc(100vh - 32rem);
+    min-height: 8rem;
+    overflow-y: auto;
+}
+.fi-main .erp-tabla-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--gray-50, #f9fafb);
+}
+
+.fi-main .erp-cabecera .erp-toggle-alineado,
+.fi-main .erp-cabecera .fi-fo-toggle {
+    align-self: end;
+    padding-bottom: 0.35rem;
+}
+
+.fi-main .erp-tabla-scroll td {
+    padding-block: 0.15rem !important;
+}
+.fi-main .erp-tabla-scroll td .fi-in-entry,
+.fi-main .erp-tabla-scroll td .fi-in-text {
+    padding-block: 0;
+    min-height: 0;
+}

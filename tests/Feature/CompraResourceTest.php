@@ -31,7 +31,7 @@ class CompraResourceTest extends TestCase
         $this->actingAs($usuario)
             ->get(CompraResource::getUrl('index'))
             ->assertOk()
-            ->assertSee('Datos de la factura de compra');
+            ->assertSee('Factura del proveedor');
     }
 
     public function test_usuario_sin_permiso_no_puede_entrar_a_compras(): void

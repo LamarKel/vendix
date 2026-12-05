@@ -184,10 +184,11 @@ class AppServiceProvider extends ServiceProvider
                 || $campo instanceof \Filament\Forms\Components\Hidden) {
                 return;
             }
-            $campo->inlineLabel();
+            // Sin etiqueta (celdas de tablas, buscadores): nada a la izquierda, o queda un hueco.
+            $campo->inlineLabel(fn (): bool => ! $campo->isLabelHidden());
         });
 
-        \Filament\Infolists\Components\TextEntry::configureUsing(fn ($e) => $e->inlineLabel());
+        \Filament\Infolists\Components\TextEntry::configureUsing(fn ($e) => $e->inlineLabel(fn (): bool => ! $e->isLabelHidden()));
 
         // Fechas siempre día/mes/año: el selector nativo del navegador las muestra según el idioma
         // de Windows (a menudo mes/día), distinto de las tablas.

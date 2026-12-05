@@ -79,9 +79,13 @@ class CompraResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(1)->components([
-            Section::make('Datos de la factura de compra')
+            // Cabecera compacta tipo SAP: tres filas, etiquetas arriba, siempre a la vista. Lo único
+            // que se desplaza en esta pantalla es la tabla del detalle.
+            Section::make('Factura del proveedor')
+                ->compact()
                 ->columnSpanFull()
-                ->columns(3)
+                ->columns(12)
+                ->extraAttributes(['class' => 'erp-cabecera'])
                 ->schema([
                     // Lo llena CreateCompra::mount() al venir de "Recibir mercancía" en Órdenes de
                     // Compra. CompraService revalida que la orden sea de la empresa, del proveedor
@@ -90,6 +94,7 @@ class CompraResource extends Resource
 
                     Select::make('proveedor_id')
                         ->label('Proveedor')
+                        ->columnSpan(['default' => 12, 'lg' => 4])->inlineLabel(false)
                         // Scope manual obligatorio — Filament NO aplica tenant scope dentro de
                         // ->relationship(), ni siquiera dentro de su propio Resource.
                         ->relationship('proveedor', 'nombre', modifyQueryUsing: fn (Builder $query) => $query->where('empresa_id', Filament::getTenant()->id))
@@ -169,6 +174,7 @@ class CompraResource extends Resource
 
                     TextEntry::make('proveedor_rnc_preview')
                         ->label('RNC / Cédula')
+                        ->columnSpan(['default' => 12, 'lg' => 2])->inlineLabel(false)
                         ->state(function (Get $get) {
                             $proveedor = Proveedor::find($get('proveedor_id'));
 
@@ -177,15 +183,13 @@ class CompraResource extends Resource
 
                     DateTimePicker::make('fecha')
                         ->label('Fecha de la factura')
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false)
                         ->default(now())
                         ->required(),
 
-                    TextEntry::make('fecha_registro_preview')
-                        ->label('Fecha de registro')
-                        ->state(now()->format('d/m/Y H:i')),
-
                     Select::make('tipo_comprobante')
                         ->label('Tipo de comprobante')
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false)
                         ->options([
                             TipoComprobante::COMPRAS->value => TipoComprobante::COMPRAS->etiqueta(),
                             TipoComprobante::GASTOS_MENORES->value => TipoComprobante::GASTOS_MENORES->etiqueta(),
@@ -196,7 +200,8 @@ class CompraResource extends Resource
 
                     TextInput::make('ncf')
                         ->label('NCF del proveedor')
-                        ->helperText('Comprobante fiscal recibido del proveedor. Dejar vacío si no aplica.')
+                        ->placeholder('Vacío si no trae')
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false)
                         ->maxLength(13)
                         ->regex('/^[A-Z0-9]{11,13}$/')
                         ->unique(
@@ -213,17 +218,19 @@ class CompraResource extends Resource
 
                     TextEntry::make('ncf_auto_preview')
                         ->label('NCF')
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false)
                         ->visible(fn (Get $get) => self::proveedorEsInformal($get))
-                        ->state('Se generará automáticamente al guardar (proveedor informal).'),
+                        ->state('Automático (proveedor informal)'),
 
                     Toggle::make('itbis_incluido')
-                        ->label('Los costos digitados ya incluyen el ITBIS')
+                        ->label('Costos con ITBIS incluido')
                         ->live()
                         ->default(false)
-                        ->columnSpanFull(),
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false),
 
                     Select::make('tipo_pago')
                         ->label('Condición de pago')
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false)
                         ->options([
                             TipoPago::CONTADO->value => TipoPago::CONTADO->etiqueta(),
                             TipoPago::CREDITO->value => TipoPago::CREDITO->etiqueta(),
@@ -233,27 +240,28 @@ class CompraResource extends Resource
                         ->required(),
 
                     DatePicker::make('fecha_vencimiento')
-                        ->label('Fecha de vencimiento')
+                        ->label('Vence')
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false)
                         ->default(now()->addDays(30))
                         ->visible(fn (Get $get) => (int) $get('tipo_pago') === TipoPago::CREDITO->value)
                         ->required(fn (Get $get) => (int) $get('tipo_pago') === TipoPago::CREDITO->value),
 
                     // ── Campos para el Reporte 606 ──
                     Select::make('tipo_bienes_servicios_606')
-                        ->label('Tipo bienes/servicios (606)')
+                        ->label('Tipo de bienes y servicios (606)')
                         ->options(ReporteService::TIPO_BIENES_SERVICIOS_606)
                         ->default('09')
-                        ->helperText('Clasificación DGII para el Formato 606'),
+                        ->columnSpan(['default' => 12, 'lg' => 4])->inlineLabel(false),
 
                     Select::make('forma_pago_606')
                         ->label('Forma de pago (606)')
                         ->options(ReporteService::FORMA_PAGO_606)
                         ->default('01')
-                        ->helperText('Catálogo DGII de forma de pago'),
+                        ->columnSpan(['default' => 12, 'lg' => 3])->inlineLabel(false),
 
                     TextInput::make('monto_total_factura')
-                        ->label('Monto total de la factura')
-                        ->helperText('Total impreso en la factura física del proveedor, para cuadrar contra el detalle digitado abajo.')
+                        ->label('Total impreso en la factura')
+                        ->columnSpan(['default' => 12, 'lg' => 5])->inlineLabel(false)
                         ->numeric()
                         ->prefix('RD$')
                         ->minValue(0)
@@ -292,18 +300,27 @@ class CompraResource extends Resource
                                 number_format($totales['total'], 2),
                                 number_format($diferencia, 2),
                             );
-                        })
-                        ->columnSpanFull(),
+                        }),
                 ]),
 
-            Section::make('Agregar producto')
+            // Detalle: una fila para agregar (producto, cantidad, costo, Agregar), los totales en el
+            // encabezado y la tabla, que es lo único con desplazamiento propio.
+            Section::make('Detalle de la compra')
+                ->compact()
                 ->columnSpanFull()
-                ->columns(4)
+                ->columns(12)
+                ->afterHeader([
+                    TextEntry::make('resumen_totales')
+                        ->hiddenLabel()
+                        ->extraAttributes(['class' => 'erp-totales'])
+                        ->state(fn (Get $get) => static::textoTotales($get)),
+                ])
                 ->schema([
                     Select::make('nueva_linea_producto_id')
                         ->label('Producto')
                         ->hiddenLabel()
-                        ->placeholder('Selecciona un producto…')
+                        ->placeholder('Buscar producto por nombre, código o código de barras…')
+                        ->columnSpan(['default' => 12, 'lg' => 6])
                         ->actionSchemaModel(Producto::class)
                         // Scope manual obligatorio — Filament NO aplica tenant scope en queries
                         // dentro de options().
@@ -375,6 +392,7 @@ class CompraResource extends Resource
                         ->label('Cantidad')
                         ->hiddenLabel()
                         ->placeholder('Cantidad')
+                        ->columnSpan(['default' => 6, 'lg' => 2])
                         ->numeric()
                         ->minValue(0.001)
                         ->default(1)
@@ -384,6 +402,7 @@ class CompraResource extends Resource
                         ->label('Costo unitario')
                         ->hiddenLabel()
                         ->placeholder('Costo unitario')
+                        ->columnSpan(['default' => 6, 'lg' => 2])
                         ->numeric()
                         ->prefix('RD$')
                         ->minValue(0)
@@ -395,7 +414,9 @@ class CompraResource extends Resource
                     // costo por libra lo calcula el sistema.
                     TextInput::make('nueva_linea_peso')
                         ->label(fn (Get $get): string => 'Peso ('.static::unidadPeso(static::productoDeLaEmpresa($get('nueva_linea_producto_id'))).')')
-                        ->helperText('Lo que pesó la mercancía. Es lo que entra al inventario.')
+                        ->hiddenLabel()
+                        ->placeholder(fn (Get $get): string => 'Peso ('.static::unidadPeso(static::productoDeLaEmpresa($get('nueva_linea_producto_id'))).')')
+                        ->columnSpan(['default' => 6, 'lg' => 2])
                         ->numeric()
                         ->minValue(0.001)
                         ->live(onBlur: true)
@@ -403,6 +424,9 @@ class CompraResource extends Resource
 
                     TextInput::make('nueva_linea_total_pagado')
                         ->label('Total pagado')
+                        ->hiddenLabel()
+                        ->placeholder('Total pagado')
+                        ->columnSpan(['default' => 6, 'lg' => 2])
                         ->numeric()
                         ->prefix('RD$')
                         ->minValue(0)
@@ -412,7 +436,7 @@ class CompraResource extends Resource
 
                     TextEntry::make('nueva_linea_resumen_peso')
                         ->hiddenLabel()
-                        ->columnSpan(2)
+                        ->columnSpan(['default' => 12, 'lg' => 6])
                         ->visible(fn (Get $get): bool => (bool) $get('nueva_linea_por_peso'))
                         ->state(function (Get $get): string {
                             $calculo = static::calcularCompraPorPeso($get('nueva_linea_peso'), $get('nueva_linea_total_pagado'));
@@ -425,6 +449,7 @@ class CompraResource extends Resource
 
                     Toggle::make('nueva_linea_por_peso')
                         ->label('Digitar peso y total pagado')
+                        ->columnSpan(['default' => 12, 'lg' => 6])
                         ->default(false)
                         ->live()
                         ->visible(fn (Get $get): bool => static::productoDeLaEmpresa($get('nueva_linea_producto_id'))?->tipo_venta === TipoVenta::PESADO),
@@ -436,11 +461,12 @@ class CompraResource extends Resource
                             ->action(function ($livewire) {
                                 $livewire->agregarLinea();
                             }),
-                    ]),
-                ]),
+                    ])->columnSpan(['default' => 12, 'lg' => 2]),
 
             Repeater::make('lineas')
-                ->label('Detalle de productos')
+                ->hiddenLabel()
+                ->defaultItems(0)
+                ->extraAttributes(['class' => 'erp-tabla-scroll'])
                 ->table([
                     TableColumn::make('Producto')->markAsRequired(),
                     TableColumn::make('Cantidad')->markAsRequired(),
@@ -490,35 +516,28 @@ class CompraResource extends Resource
                 ->required()
                 ->columnSpanFull(),
 
-            Section::make('Totales (estimado)')
-                ->columnSpanFull()
-                ->schema([
-                    TextEntry::make('resumen_totales')
-                        ->hiddenLabel()
-                        ->state(function (Get $get) {
-                            $lineas = collect($get('lineas') ?? [])
-                                ->filter(fn ($l) => filled($l['producto_id'] ?? null) && filled($l['cantidad'] ?? null) && filled($l['costo_unitario'] ?? null))
-                                ->filter(fn ($l) => Producto::whereKey($l['producto_id'])->exists())
-                                ->values()
-                                ->all();
-
-                            if (empty($lineas)) {
-                                return 'Agrega al menos una línea con producto, cantidad y costo.';
-                            }
-
-                            $service = app(CompraService::class);
-                            $calc = $service->calcularLineas($lineas, (bool) $get('itbis_incluido'), Filament::getTenant());
-                            $totales = $service->calcularTotales($calc);
-
-                            return sprintf(
-                                'Subtotal: RD$%s   |   ITBIS: RD$%s   |   Total: RD$%s',
-                                number_format($totales['subtotal'], 2),
-                                number_format($totales['itbis'], 2),
-                                number_format($totales['total'], 2),
-                            );
-                        }),
                 ]),
         ]);
+    }
+
+    /** "Subtotal · ITBIS · Total" del detalle digitado, para el encabezado del detalle. */
+    public static function textoTotales(Get $get): string
+    {
+        $lineas = collect($get('lineas') ?? [])
+            ->filter(fn ($l) => filled($l['producto_id'] ?? null) && filled($l['cantidad'] ?? null) && filled($l['costo_unitario'] ?? null))
+            ->filter(fn ($l) => Producto::whereKey($l['producto_id'])->exists())
+            ->values()
+            ->all();
+
+        if (empty($lineas)) {
+            return 'Sin productos todavía';
+        }
+
+        $service = app(CompraService::class);
+        $totales = $service->calcularTotales($service->calcularLineas($lineas, (bool) $get('itbis_incluido'), Filament::getTenant()));
+
+        return sprintf('%d línea(s) · Subtotal RD$ %s · ITBIS RD$ %s · Total RD$ %s',
+            count($lineas), number_format($totales['subtotal'], 2), number_format($totales['itbis'], 2), number_format($totales['total'], 2));
     }
 
     /**

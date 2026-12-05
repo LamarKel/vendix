@@ -77,9 +77,25 @@ class CreateCompra extends CreateRecord
         return $this->getResource()::getUrl('index');
     }
 
+    /**
+     * Estilo SAP: los botones de guardar van arriba, junto al título, y no en una barra fija que tapa
+     * la tabla del detalle. Sin migas de pan: la pantalla cabe completa sin desplazarse.
+     */
+    protected function getFormActions(): array
+    {
+        return [];
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        return [];
+    }
+
     protected function getHeaderActions(): array
     {
         return [
+            $this->getCreateFormAction()->label('Guardar compra')->formId('form'),
+            $this->getCreateAnotherFormAction()->label('Guardar y otra')->formId('form')->color('gray'),
             Action::make('verListado')
                 ->label('Ver todas las compras')
                 ->icon('heroicon-o-list-bullet')

@@ -155,6 +155,11 @@ repetidos; los reportes (incluido Control antirrobo) van dentro del clúster Rep
 arriba. Etiquetas en minúscula después de la primera palabra (`$hasTitleCaseModelLabel = false`).
 Fechas de formularios siempre `d/m/Y` (selector no nativo, `AppServiceProvider`). `{record}` solo
 acepta ids numéricos (`Route::pattern`).
+Pantallas de documento tipo SAP (Crear compra es el modelo): cabecera en `Section` compacta de 12
+columnas con etiquetas arriba (`erp-cabecera`), una fila para agregar líneas, totales en
+`afterHeader`, botones Guardar arriba (`getFormActions()` vacío + `getCreateFormAction()->formId('form')`,
+sin migas) y solo la tabla del detalle se desplaza (`Repeater->extraAttributes(['class' => 'erp-tabla-scroll'])`,
+encabezado fijo). Campos y entradas sin etiqueta no dejan hueco a la izquierda.
 
 ### Impresión sin diálogo
 

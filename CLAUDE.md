@@ -85,6 +85,7 @@ Guía completa: `docs/instalacion-local.md` (PC del negocio) y `docs/instalacion
 
 ### Errores que ve el usuario
 
+- Sin emojis en ninguna pantalla, impreso ni mensaje (usar texto o íconos SVG/heroicons).
 - Al usuario solo le llegan mensajes escritos para él. Todo `catch` que muestre el mensaje de una
   excepción en una notificación usa `App\Support\MensajeError::para($e)`: las de negocio
   (`App\Exceptions\*`, o `RuntimeException`/`InvalidArgumentException` lanzadas tal cual por un

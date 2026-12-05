@@ -224,7 +224,7 @@ trait SiembraEmpresaDemo
             self::ESCENARIO_ECF => 'e-CF: ITBIS aparte, E31/E32/E33/E34, obligatorio comprobante',
         };
 
-        $this->command->info("  ✓ {$empresa->nombre_comercial} — {$etiqueta}");
+        $this->command->info("  OK {$empresa->nombre_comercial} — {$etiqueta}");
 
         foreach ($emails as $email) {
             $this->command->line("      {$email} / ".self::PASSWORD_DEMO);

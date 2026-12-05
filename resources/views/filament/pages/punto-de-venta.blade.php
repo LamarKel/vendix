@@ -456,7 +456,7 @@
               </select>
               @if (filled($descuentoId))
                 @if ($this->descuentoAutorizado())
-                  <p class="vx-muted" style="margin-top:.35rem">✔ Autorizado por <strong>{{ $descuentoAutorizadoNombre }}</strong></p>
+                  <p class="vx-muted" style="margin-top:.35rem">Autorizado por <strong>{{ $descuentoAutorizadoNombre }}</strong></p>
                 @else
                   <div style="display:flex;gap:.4rem;margin-top:.4rem" x-data="{ pin: '' }">
                     <input type="password" inputmode="numeric" maxlength="8" class="form-input" placeholder="PIN del supervisor" x-model="pin" autocomplete="off"

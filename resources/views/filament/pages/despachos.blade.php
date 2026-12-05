@@ -76,7 +76,7 @@
                     @if ($hay)
                       <input type="number" min="0" step="0.001" max="{{ $l['pendiente'] }}" class="dp-in" style="width:100px;text-align:right" wire:model="cantidades.{{ $l['detalle_id'] }}" placeholder="0" />
                     @else
-                      <span class="dp-muted">✓</span>
+                      <span class="dp-muted">Completo</span>
                     @endif
                   </td>
                 @endif

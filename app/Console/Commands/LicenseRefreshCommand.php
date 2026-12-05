@@ -53,10 +53,10 @@ class LicenseRefreshCommand extends Command
             $reason = $result['reason'] ? " ({$result['reason']})" : '';
 
             if ($result['valid']) {
-                $this->line("  ✓ {$label}: {$status}");
+                $this->line("  OK {$label}: {$status}");
                 $valid++;
             } else {
-                $this->warn("  ✗ {$label}: {$status}{$reason}");
+                $this->warn("  ERROR {$label}: {$status}{$reason}");
                 $invalid++;
             }
         }

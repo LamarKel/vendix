@@ -59,7 +59,7 @@
             const cerrar = document.createElement('button');
             cerrar.type = 'button';
             cerrar.setAttribute('aria-label', 'Cerrar aviso');
-            cerrar.textContent = '✕';
+            cerrar.textContent = '×';
             cerrar.style.cssText = 'background:transparent;border:0;color:#fff;font-size:16px;cursor:pointer;min-width:32px;min-height:32px;';
             cerrar.addEventListener('click', () => aviso.remove());
 

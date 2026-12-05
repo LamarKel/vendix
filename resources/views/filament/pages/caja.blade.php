@@ -306,7 +306,7 @@
             {{-- Solo descuentos de la tabla maestra y con PIN de supervisor (ver PuntoDeVenta). --}}
             @if (filled($descuentoId))
               @if ($this->descuentoAutorizado())
-                <p class="pos-muted mt-1">✔ Autorizado por <strong>{{ $descuentoAutorizadoNombre }}</strong></p>
+                <p class="pos-muted mt-1">Autorizado por <strong>{{ $descuentoAutorizadoNombre }}</strong></p>
               @else
                 <div class="flex gap-2 mt-1" x-data="{ pin: '' }">
                   <input type="password" inputmode="numeric" maxlength="8" class="form-input" placeholder="PIN del supervisor" x-model="pin" autocomplete="off"

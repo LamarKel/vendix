@@ -11,11 +11,11 @@
         wire:click="elegirEntrega('ahora')">Se lo lleva ahora</button>
       @if ($hayDelivery)
         <button type="button" class="{{ $esDelivery ? 'pt-primario' : '' }}"
-          wire:click="elegirEntrega('delivery')">🛵 Delivery</button>
+          wire:click="elegirEntrega('delivery')">Delivery</button>
       @endif
       @if ($hayDespacho)
         <button type="button" class="{{ $despachoPosterior && ! $esDelivery ? 'pt-primario' : '' }}"
-          wire:click="elegirEntrega('despacho')">🚚 Se despacha después</button>
+          wire:click="elegirEntrega('despacho')">Se despacha después</button>
       @endif
     </div>
 

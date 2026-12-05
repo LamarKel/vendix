@@ -477,7 +477,7 @@
               <span class="pt-nombre">{{ $producto['nombre'] }}</span>
               <span class="pt-precio">
                 {{ $producto['precio_texto'] }}
-                @if ($producto['pesado']) <span class="pt-muted" style="font-size:.75rem">⚖</span> @endif
+                @if ($producto['pesado']) <span class="pt-muted" style="font-size:.75rem">por peso</span> @endif
                 @if ($producto['agotado']) <span class="pt-alerta" style="font-size:.75rem">agotado</span> @endif
               </span>
             </button>
@@ -589,7 +589,7 @@
             </select>
             @if (filled($descuentoId))
               @if ($this->descuentoAutorizado())
-                <p class="pt-muted" style="margin-top:.4rem">✔ Autorizado por <strong>{{ $descuentoAutorizadoNombre }}</strong></p>
+                <p class="pt-muted" style="margin-top:.4rem">Autorizado por <strong>{{ $descuentoAutorizadoNombre }}</strong></p>
               @else
                 <div x-data="{ pin: '' }" style="display:flex;gap:.4rem;margin-top:.4rem">
                   <input type="password" inputmode="numeric" maxlength="8" placeholder="PIN del supervisor" x-model="pin" autocomplete="off" />

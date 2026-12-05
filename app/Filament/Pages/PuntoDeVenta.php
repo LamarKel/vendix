@@ -787,6 +787,28 @@ class PuntoDeVenta extends Page
             ->get());
     }
 
+    /**
+     * Cómo sale la mercancía: "ahora" (se la lleva), "delivery" o "despacho". Al dejar el delivery
+     * se quita del carrito el cargo de envío que se había agregado.
+     */
+    public function elegirEntrega(string $modo): void
+    {
+        $eraDelivery = $this->esDelivery;
+
+        $this->despachoPosterior = $modo === 'despacho' && $this->puedeMandarADespacho();
+        $this->esDelivery = $modo === 'delivery';
+
+        if ($this->esDelivery && ! $eraDelivery) {
+            $this->updatedEsDelivery(true);
+        }
+
+        if ($eraDelivery && ! $this->esDelivery) {
+            $envioId = app(\App\Services\DeliveryService::class)->productoEnvio($this->empresa())->id;
+            $this->carrito = array_values(array_filter($this->carrito, fn (array $l) => (int) $l['producto_id'] !== $envioId));
+            $this->recalcularTotales();
+        }
+    }
+
     public function updatedEsDelivery(bool $valor): void
     {
         if (! $valor) {

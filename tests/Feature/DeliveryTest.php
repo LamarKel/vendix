@@ -210,6 +210,21 @@ class DeliveryTest extends TestCase
         $this->assertSame($turno->id, EntregaDelivery::first()?->turno_delivery_id);
     }
 
+    public function test_elegir_entrega_agrega_y_quita_el_cargo_de_envio(): void
+    {
+        $arqueo = app(ArqueoCajaService::class)->abrir('2000', $this->admin->id, $this->empresaDefault);
+        app(DeliveryService::class)->abrirTurno($this->empresaDefault, $arqueo, $this->admin, $this->motorista->id, '0');
+
+        $c = Livewire::actingAs($this->admin)->test(PuntoDeVenta::class)
+            ->call('agregarProducto', $this->producto()->id)
+            ->call('elegirEntrega', 'delivery')
+            ->assertSet('esDelivery', true);
+        $this->assertCount(2, $c->get('carrito'));
+
+        $c->call('elegirEntrega', 'ahora')->assertSet('esDelivery', false);
+        $this->assertCount(1, $c->get('carrito'));
+    }
+
     public function test_la_pantalla_delivery_solo_muestra_turnos_de_mi_empresa(): void
     {
         $otra = Empresa::factory()->create();

@@ -164,6 +164,22 @@
     .pt-modal-fondo { position: fixed; inset: 0; z-index: 40; background: rgba(2, 6, 23, .8); display: grid; place-items: center; padding: 1rem; }
     .pt-modal { background: var(--pt-card); border-radius: 16px; width: min(760px, 100%); max-height: 92dvh; overflow-y: auto; padding: 1.25rem; }
     .pt-modal h2 { font-size: 1.4rem; font-weight: 700; }
+    .pt-modal-cobro { width: min(1120px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+    .pt-cobro-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.25rem; min-height: 0; flex: 1; margin-top: .5rem; }
+    .pt-cobro-izq { overflow-y: auto; padding-right: .35rem; }
+    .pt-cobro-izq > .pt-seccion:first-child { margin-top: 0; }
+    .pt-cobro-der { display: flex; flex-direction: column; overflow-y: auto; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 1rem; }
+    .pt-cobro-total { display: flex; flex-direction: column; gap: .1rem; padding-bottom: .75rem; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .pt-cobro-total span { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pt-muted); }
+    .pt-cobro-total strong { font-size: 2.2rem; line-height: 1.1; color: var(--pt-exito); }
+    .pt-cobro-total small { color: var(--pt-muted); }
+    .pt-entrega-campos { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .6rem; }
+    .pt-check { display: flex; gap: .5rem; align-items: center; font-size: .9rem; cursor: pointer; }
+    @media (max-width: 860px) {
+      .pt-modal-cobro { overflow-y: auto; }
+      .pt-cobro-grid { grid-template-columns: 1fr; }
+      .pt-cobro-izq, .pt-cobro-der { overflow: visible; }
+    }
     .pt-seccion { margin-top: 1rem; }
     .pt-seccion > label { display: block; font-size: .85rem; color: var(--pt-muted); margin-bottom: .35rem; text-transform: uppercase; letter-spacing: .04em; }
     .pt-opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; }
@@ -493,12 +509,15 @@
 
     {{-- MODAL DE COBRO --}}
     <div class="pt-modal-fondo" x-show="cobrarAbierto" x-cloak x-transition.opacity>
-      <div class="pt-modal" x-on:click.outside="cobrarAbierto = false">
+      <div class="pt-modal pt-modal-cobro" x-on:click.outside="cobrarAbierto = false">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
-          <h2>Cobrar RD$ {{ number_format((float) $totales['total'], 2) }}</h2>
+          <h2>Cobrar</h2>
           <button type="button" x-on:click="cobrarAbierto = false" aria-label="Cerrar"><x-filament::icon icon="heroicon-o-x-mark" style="width:1.5rem;height:1.5rem" /></button>
         </div>
 
+        <div class="pt-cobro-grid">
+          {{-- Izquierda: a quién y cómo (se desplaza si es largo) --}}
+          <div class="pt-cobro-izq">
         <div class="pt-seccion">
           <label>Comprobante</label>
           <div class="pt-opciones">
@@ -521,6 +540,8 @@
             <p class="pt-muted" style="margin-top:.25rem">Si la dejas vacía, se usan 30 días desde hoy.</p>
           @endif
         </div>
+
+        @include('filament.pages.partials.entrega-pos')
 
         <div class="pt-seccion">
           <label>Cliente{{ $ventaACredito ? ' (obligatorio para fiar)' : '' }}</label>
@@ -557,18 +578,6 @@
           @endif
         </div>
 
-        @unless ($ventaACredito)
-        <div class="pt-seccion">
-          <label>Forma de pago</label>
-          <div class="pt-opciones">
-            @foreach ($this->formasPago() as $valor => $etiqueta)
-              <button type="button" wire:key="fp-{{ $valor }}" class="{{ $formaPago === $valor ? 'pt-primario' : '' }}"
-                wire:click="$set('formaPago', '{{ $valor }}')">{{ $etiqueta }}</button>
-            @endforeach
-          </div>
-        </div>
-        @endunless
-
         @if ($this->descuentosDisponibles()->isNotEmpty())
           <div class="pt-seccion">
             <label>Descuento global</label>
@@ -590,6 +599,29 @@
             @endif
           </div>
         @endif
+
+          </div>
+
+          {{-- Derecha: el dinero. Siempre a la vista: total, pago, vuelto y el botón. --}}
+          <div class="pt-cobro-der">
+            <div class="pt-cobro-total">
+              <span>Total a cobrar</span>
+              <strong>RD$ {{ number_format((float) $totales['total'], 2) }}</strong>
+              @if ((float) ($totales['descuento'] ?? 0) > 0)
+                <small>Descuento: RD$ {{ number_format((float) $totales['descuento'], 2) }}</small>
+              @endif
+            </div>
+        @unless ($ventaACredito)
+        <div class="pt-seccion">
+          <label>Forma de pago</label>
+          <div class="pt-opciones">
+            @foreach ($this->formasPago() as $valor => $etiqueta)
+              <button type="button" wire:key="fp-{{ $valor }}" class="{{ $formaPago === $valor ? 'pt-primario' : '' }}"
+                wire:click="$set('formaPago', '{{ $valor }}')">{{ $etiqueta }}</button>
+            @endforeach
+          </div>
+        </div>
+        @endunless
 
         @if (! $ventaACredito && $formaPago === \App\Enums\FormaPago::EFECTIVO->value)
           <div class="pt-seccion" x-data="{ total: {{ (float) ($totales['total'] ?? 0) }} }">
@@ -627,9 +659,6 @@
           </div>
         @endif
 
-        {{-- Delivery (o despacho en ferretería): misma lógica que Facturación y Caja. --}}
-        @include('filament.pages.partials.delivery-pos', ['clase' => 'pt-seccion'])
-
         {{-- Saldo a favor --}}
         @if ($clienteId && auth()->user()->can('clientes.saldo_favor'))
           @php $saldoDisp = $this->saldoFavorCliente(); @endphp
@@ -649,11 +678,13 @@
           @endif
         @endif
 
-        <button type="button" class="pt-exito" x-ref="btnConfirmar" style="width:100%;min-height:72px;font-size:1.4rem;margin-top:1.25rem"
+        <button type="button" class="pt-exito" x-ref="btnConfirmar" style="width:100%;min-height:72px;font-size:1.4rem;margin-top:auto"
           wire:click="cobrar" wire:loading.attr="disabled" wire:target="cobrar" @disabled(! $this->puedeCobrar())>
           <span wire:loading.remove wire:target="cobrar">{{ $ventaACredito ? 'CONFIRMAR FIADO' : 'CONFIRMAR COBRO' }}</span>
           <span wire:loading wire:target="cobrar">Procesando…</span>
         </button>
+          </div>
+        </div>
       </div>
     </div>
   @endif

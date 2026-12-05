@@ -62,6 +62,7 @@ class FerreteriaDemoSeeder extends Seeder
         Modulo::ECF_SECUENCIAS,
         Modulo::CUENTAS_POR_COBRAR,
         Modulo::VENTAS_DESPACHOS,
+        Modulo::VENTAS_DELIVERY,
     ];
 
     public function run(): void
@@ -86,6 +87,8 @@ class FerreteriaDemoSeeder extends Seeder
         $cajera = $this->crearUsuarioDemo($empresa, 'Ana Cajera', 'caja@ferreteria.test', 'Vendedor');
         $vendedor = $this->crearUsuarioDemo($empresa, 'Luis Vendedor', 'vendedor@ferreteria.test', 'Vendedor');
         $this->crearUsuarioDemo($empresa, 'Pedro Almacén', 'almacen@ferreteria.test', 'Almacenista');
+        // Motorista para probar el delivery (se le abre el turno en Ventas → Delivery).
+        $this->crearUsuarioDemo($empresa, 'Luis Motorista', 'motorista@ferreteria.test', 'Vendedor')->forceFill(['es_motorista' => true])->save();
 
         $productos = $this->sembrarProductos($empresa);
         $clientes = $this->sembrarClientes($empresa);

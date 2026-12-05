@@ -25,7 +25,9 @@ class ReporteControl extends Page
 
     protected static ?string $title = 'Control antirrobo';
 
-    protected static ?string $slug = 'reportes/control';
+    protected static ?string $cluster = \App\Filament\Clusters\Reportes::class;
+
+    protected static ?string $slug = 'control';
 
     protected string $view = 'filament.pages.reporte-control';
 

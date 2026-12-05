@@ -30,6 +30,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Los registros se identifican por id numérico: "/requisiciones/create" (sin página de
+        // crear) da 404 en vez de un error de base de datos.
+        Route::pattern('record', '[0-9]+');
+
         // Un candado por request: nunca debe sobrevivir de una request a la siguiente.
         $this->app->scoped(LicenciaSoloLectura::class);
 
@@ -184,5 +188,12 @@ class AppServiceProvider extends ServiceProvider
         });
 
         \Filament\Infolists\Components\TextEntry::configureUsing(fn ($e) => $e->inlineLabel());
+
+        // Fechas siempre día/mes/año: el selector nativo del navegador las muestra según el idioma
+        // de Windows (a menudo mes/día), distinto de las tablas.
+        \Filament\Forms\Components\DateTimePicker::configureUsing(function ($campo): void {
+            $campo->native(false)->firstDayOfWeek(1)
+                ->displayFormat($campo instanceof \Filament\Forms\Components\DatePicker ? 'd/m/Y' : 'd/m/Y h:i A');
+        });
     }
 }

@@ -47,6 +47,8 @@ class ImpresoraResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Impresoras';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'impresoras';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';

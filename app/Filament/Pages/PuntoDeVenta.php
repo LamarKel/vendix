@@ -61,7 +61,7 @@ class PuntoDeVenta extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingCart;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static string|\UnitEnum|null $navigationGroup = 'Ventas';
 
     protected static ?int $navigationSort = 2;
 

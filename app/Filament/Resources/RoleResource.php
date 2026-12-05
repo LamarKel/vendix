@@ -37,6 +37,8 @@ class RoleResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Roles';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'roles';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';

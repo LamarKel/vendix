@@ -46,17 +46,19 @@ class CuentaPorCobrarResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-arrow-down-circle';
 
-    protected static ?string $navigationLabel = 'Cuentas por Cobrar';
+    protected static ?string $navigationLabel = 'Cuentas por cobrar';
 
-    protected static ?string $modelLabel = 'Cuenta por Cobrar';
+    protected static ?string $modelLabel = 'Cuenta por cobrar';
 
-    protected static ?string $pluralModelLabel = 'Cuentas por Cobrar';
+    protected static ?string $pluralModelLabel = 'Cuentas por cobrar';
+
+    protected static bool $hasTitleCaseModelLabel = false;
 
     protected static ?string $slug = 'cuentas-por-cobrar';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
+    protected static string|\UnitEnum|null $navigationGroup = 'Ventas';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 11;
 
     // Nace automáticamente al facturar a crédito (VentaService::registrar()); no se crea a mano.
     public static function canCreate(): bool

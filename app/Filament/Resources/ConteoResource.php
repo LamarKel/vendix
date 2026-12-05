@@ -37,11 +37,13 @@ class ConteoResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Conteos físicos';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'conteos';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Inventario';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     public static function modulo(): Modulo
     {

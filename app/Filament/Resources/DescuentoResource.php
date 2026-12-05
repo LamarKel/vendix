@@ -34,6 +34,8 @@ class DescuentoResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Descuentos';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';
 
     protected static ?int $navigationSort = 6;

@@ -61,6 +61,7 @@ class FerreteriaDemoSeeder extends Seeder
         Modulo::INVENTARIO_KARDEX,
         Modulo::ECF_SECUENCIAS,
         Modulo::CUENTAS_POR_COBRAR,
+        Modulo::VENTAS_DESPACHOS,
     ];
 
     public function run(): void

@@ -39,6 +39,8 @@ class MovimientoInventarioResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Kardex';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'kardex';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Inventario';

@@ -36,9 +36,9 @@ class ManageFacturacion extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Configuración';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 2;
 
-    protected static ?string $navigationLabel = 'Facturación';
+    protected static ?string $navigationLabel = 'Ajustes de facturación';
 
     protected static ?string $title = 'Facturación';
 

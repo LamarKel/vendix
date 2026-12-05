@@ -826,3 +826,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* Barra de botones fija al pie: que se note que flota sobre el formulario. */
+.fi-sc-actions.fi-sticky {
+    border-top: 1px solid var(--gray-200);
+    box-shadow: 0 -8px 18px -10px rgb(0 0 0 / 0.25);
+}
+
+/* En los listados la migaja "Productos > Listado" repite el título: se oculta. */
+.fi-resource-list-records-page .fi-breadcrumbs {
+    display: none;
+}

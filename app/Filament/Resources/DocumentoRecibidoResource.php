@@ -50,7 +50,9 @@ class DocumentoRecibidoResource extends Resource
 
     protected static ?string $modelLabel = 'Documento recibido';
 
-    protected static ?string $pluralModelLabel = 'e-CF Recibidos';
+    protected static ?string $pluralModelLabel = 'e-CF recibidos';
+
+    protected static bool $hasTitleCaseModelLabel = false;
 
     protected static string|\UnitEnum|null $navigationGroup = 'Fiscal';
 

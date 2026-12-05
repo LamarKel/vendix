@@ -45,11 +45,13 @@ class ProveedorResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Proveedores';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'proveedores';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
+    protected static string|\UnitEnum|null $navigationGroup = 'Compras';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 6;
 
     public static function form(Schema $schema): Schema
     {

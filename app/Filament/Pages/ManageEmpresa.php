@@ -32,9 +32,9 @@ class ManageEmpresa extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Configuración';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 1;
 
-    protected static ?string $navigationLabel = 'Datos de la Empresa';
+    protected static ?string $navigationLabel = 'Datos de la empresa';
 
     protected static ?string $title = 'Datos de la Empresa';
 

@@ -149,6 +149,11 @@ no necesita nada especial; si una etiqueta debe ir arriba, `->inlineLabel(false)
 en `Repeater->table()`.
 Selectores de productos: `Producto::buscarTexto()` (nombre, código, código de barras del producto o de
 una presentación) y `Producto::opcionesSelector()` / `etiquetaSelector()` ("Nombre · código de barras").
+Menú: grupos Ventas (abierto), Compras, Inventario, Fiscal y Configuración (plegados), sin nombres
+repetidos; los reportes (incluido Control antirrobo) van dentro del clúster Reportes con pestañas
+arriba. Etiquetas en minúscula después de la primera palabra (`$hasTitleCaseModelLabel = false`).
+Fechas de formularios siempre `d/m/Y` (selector no nativo, `AppServiceProvider`). `{record}` solo
+acepta ids numéricos (`Route::pattern`).
 
 ### Impresión sin diálogo
 

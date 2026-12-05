@@ -64,7 +64,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDeviceTablet;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static string|\UnitEnum|null $navigationGroup = 'Ventas';
 
     protected static ?int $navigationSort = 3;
 

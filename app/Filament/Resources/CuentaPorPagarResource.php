@@ -46,17 +46,19 @@ class CuentaPorPagarResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-arrow-up-circle';
 
-    protected static ?string $navigationLabel = 'Cuentas por Pagar';
+    protected static ?string $navigationLabel = 'Cuentas por pagar';
 
-    protected static ?string $modelLabel = 'Cuenta por Pagar';
+    protected static ?string $modelLabel = 'Cuenta por pagar';
 
-    protected static ?string $pluralModelLabel = 'Cuentas por Pagar';
+    protected static ?string $pluralModelLabel = 'Cuentas por pagar';
+
+    protected static bool $hasTitleCaseModelLabel = false;
 
     protected static ?string $slug = 'cuentas-por-pagar';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
+    protected static string|\UnitEnum|null $navigationGroup = 'Compras';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     // Nace automáticamente al comprar a crédito (CompraService::crear()); no se crea a mano.
     public static function canCreate(): bool

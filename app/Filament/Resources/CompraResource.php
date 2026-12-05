@@ -64,15 +64,17 @@ class CompraResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-shopping-cart';
 
-    protected static ?string $navigationLabel = 'Compras';
+    protected static ?string $navigationLabel = 'Compras recibidas';
 
     protected static ?string $modelLabel = 'Compra';
 
     protected static ?string $pluralModelLabel = 'Compras';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static bool $hasTitleCaseModelLabel = false;
 
-    protected static ?int $navigationSort = 4;
+    protected static string|\UnitEnum|null $navigationGroup = 'Compras';
+
+    protected static ?int $navigationSort = 3;
 
     public static function form(Schema $schema): Schema
     {

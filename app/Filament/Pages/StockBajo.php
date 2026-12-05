@@ -25,9 +25,9 @@ class StockBajo extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Inventario';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 7;
 
-    protected static ?string $navigationLabel = 'Stock Bajo';
+    protected static ?string $navigationLabel = 'Stock bajo';
 
     protected static ?string $title = 'Productos con Stock Bajo';
 

@@ -42,6 +42,8 @@ class EmpresaResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Empresas';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'empresas';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';

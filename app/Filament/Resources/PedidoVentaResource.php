@@ -35,11 +35,13 @@ class PedidoVentaResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Pedidos a caja';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'pedidos';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static string|\UnitEnum|null $navigationGroup = 'Ventas';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 5;
 
     public static function modulo(): Modulo
     {

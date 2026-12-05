@@ -33,6 +33,8 @@ class SucursalResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Sucursales';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'sucursales';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';

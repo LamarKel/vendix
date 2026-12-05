@@ -61,11 +61,11 @@ class AdminPanelProvider extends PanelProvider
             // (vendor/filament/filament/resources/views/components/sidebar/group.blade.php), y
             // se prefirió conservar los íconos de los ítems, que se ven en cada dropdown.
             ->navigationGroups([
-                NavigationGroup::make('Operaciones'),
-                NavigationGroup::make('Inventario'),
-                NavigationGroup::make('Comercial'),
-                NavigationGroup::make('Fiscal'),
-                NavigationGroup::make('Configuración'),
+                NavigationGroup::make('Ventas'),
+                NavigationGroup::make('Compras')->collapsed(),
+                NavigationGroup::make('Inventario')->collapsed(),
+                NavigationGroup::make('Fiscal')->collapsed(),
+                NavigationGroup::make('Configuración')->collapsed(),
             ])
             ->colors([
                 'primary' => [ // --primary: verde Vendix (escala explícita = variables.css; 600 es el de los botones)

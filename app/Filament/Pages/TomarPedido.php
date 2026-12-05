@@ -22,7 +22,9 @@ class TomarPedido extends PuntoDeVenta
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentList;
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 4;
+
+    protected static string|\UnitEnum|null $navigationGroup = 'Ventas';
 
     protected static ?string $navigationLabel = 'Tomar pedido';
 

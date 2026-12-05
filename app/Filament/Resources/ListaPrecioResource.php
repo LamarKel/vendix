@@ -33,15 +33,17 @@ class ListaPrecioResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-currency-dollar';
 
-    protected static ?string $navigationLabel = 'Listas de Precio';
+    protected static ?string $navigationLabel = 'Listas de precio';
 
-    protected static ?string $modelLabel = 'Lista de Precio';
+    protected static ?string $modelLabel = 'Lista de precio';
 
-    protected static ?string $pluralModelLabel = 'Listas de Precio';
+    protected static ?string $pluralModelLabel = 'Listas de precio';
+
+    protected static bool $hasTitleCaseModelLabel = false;
 
     protected static string|\UnitEnum|null $navigationGroup = 'Inventario';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 8;
 
     public static function form(Schema $schema): Schema
     {

@@ -41,6 +41,8 @@ class CajaResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Cajas registradoras';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'cajas';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';

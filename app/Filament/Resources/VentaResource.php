@@ -74,9 +74,11 @@ class VentaResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Ventas';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static bool $hasTitleCaseModelLabel = false;
 
-    protected static ?int $navigationSort = 3;
+    protected static string|\UnitEnum|null $navigationGroup = 'Ventas';
+
+    protected static ?int $navigationSort = 6;
 
     // Las ventas se crean únicamente desde el Punto de Venta (VentaService::registrar).
     public static function canCreate(): bool

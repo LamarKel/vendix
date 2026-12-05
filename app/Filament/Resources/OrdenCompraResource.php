@@ -45,15 +45,17 @@ class OrdenCompraResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Inventario';
+    protected static string|\UnitEnum|null $navigationGroup = 'Compras';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 1;
 
-    protected static ?string $navigationLabel = 'Órdenes de Compra';
+    protected static ?string $navigationLabel = 'Órdenes de compra';
 
-    protected static ?string $pluralModelLabel = 'Órdenes de Compra';
+    protected static ?string $pluralModelLabel = 'Órdenes de compra';
 
-    protected static ?string $modelLabel = 'Orden de Compra';
+    protected static bool $hasTitleCaseModelLabel = false;
+
+    protected static ?string $modelLabel = 'Orden de compra';
 
     public static function modulo(): Modulo
     {

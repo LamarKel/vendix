@@ -68,17 +68,19 @@ class PedidoCompraResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-clipboard-document-list';
 
-    protected static ?string $navigationLabel = 'Pedidos de Compra';
+    protected static ?string $navigationLabel = 'Pedidos de compra';
 
-    protected static ?string $modelLabel = 'Pedido de Compra';
+    protected static ?string $modelLabel = 'Pedido de compra';
 
-    protected static ?string $pluralModelLabel = 'Pedidos de Compra';
+    protected static ?string $pluralModelLabel = 'Pedidos de compra';
+
+    protected static bool $hasTitleCaseModelLabel = false;
 
     protected static ?string $slug = 'pedidos-compra';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static string|\UnitEnum|null $navigationGroup = 'Compras';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema
     {

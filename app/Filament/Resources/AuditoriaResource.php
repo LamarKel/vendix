@@ -45,6 +45,8 @@ class AuditoriaResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Auditoría';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'auditoria';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';

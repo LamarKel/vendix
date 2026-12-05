@@ -48,6 +48,8 @@ class SecuenciaNcfResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Secuencias NCF';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|\UnitEnum|null $navigationGroup = 'Fiscal';
 
     protected static ?int $navigationSort = 1;

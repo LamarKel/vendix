@@ -30,6 +30,8 @@ class UserResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Usuarios';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'usuarios';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';

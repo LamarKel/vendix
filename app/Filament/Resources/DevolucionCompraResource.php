@@ -52,17 +52,19 @@ class DevolucionCompraResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-arrow-uturn-left';
 
-    protected static ?string $navigationLabel = 'Devoluciones';
+    protected static ?string $navigationLabel = 'Devoluciones a proveedor';
 
     protected static ?string $modelLabel = 'Devolución';
 
     protected static ?string $pluralModelLabel = 'Devoluciones';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'devoluciones-compra';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static string|\UnitEnum|null $navigationGroup = 'Compras';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 4;
 
     public static function form(Schema $schema): Schema
     {

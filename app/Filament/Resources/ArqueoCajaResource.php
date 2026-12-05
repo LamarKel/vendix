@@ -42,17 +42,19 @@ class ArqueoCajaResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-banknotes';
 
-    protected static ?string $navigationLabel = 'Arqueos de Caja';
+    protected static ?string $navigationLabel = 'Arqueos de caja';
 
     protected static ?string $modelLabel = 'Arqueo de caja';
 
     protected static ?string $pluralModelLabel = 'Arqueos de caja';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'arqueos-caja';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Operaciones';
+    protected static string|\UnitEnum|null $navigationGroup = 'Ventas';
 
-    protected static ?int $navigationSort = 7;
+    protected static ?int $navigationSort = 10;
 
     // No se crea a mano: un arqueo nace al abrir caja desde Caja/Facturación. El cierre sí se
     // hace aquí (acción "Cerrar caja" en la tabla), no desde las pantallas de venta.

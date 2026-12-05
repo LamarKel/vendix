@@ -49,11 +49,13 @@ class MermaResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Mermas';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'mermas';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Inventario';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 6;
 
     public static function modulo(): Modulo
     {

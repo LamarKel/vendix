@@ -37,15 +37,17 @@ class CotizacionResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentDuplicate;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Comercial';
+    protected static string|UnitEnum|null $navigationGroup = 'Ventas';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 7;
 
     protected static ?string $navigationLabel = 'Cotizaciones';
 
     protected static ?string $slug = 'cotizaciones';
 
     protected static ?string $pluralModelLabel = 'Cotizaciones';
+
+    protected static bool $hasTitleCaseModelLabel = false;
 
     protected static ?string $modelLabel = 'Cotización';
 

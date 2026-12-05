@@ -8,18 +8,16 @@
   >
     @if ($this->arqueoAbierto() === null)
       {{-- Sin caja abierta: se bloquea la pantalla de venta hasta abrirla --}}
-      <div class="card pos-apertura-caja" x-data="{ fondoInicial: '0.00' }">
-        <h3 class="card-title">Abrir caja</h3>
+      <div class="card pos-apertura-caja" style="max-width:460px;margin:3rem auto;text-align:center" x-data="{ fondoInicial: '' }">
+        <h3 class="card-title" style="font-size:1.4rem;font-weight:800">Abrir caja</h3>
         <p class="pos-muted">Debes abrir la caja con un fondo inicial antes de poder cobrar.</p>
-        <div class="flex flex-wrap items-end gap-2 mt-2">
-          <div>
-            <label class="form-label">Fondo inicial</label>
-            <input type="number" min="0" step="0.01" class="form-input" x-model="fondoInicial" />
-          </div>
-          <button type="button" class="btn btn-primary" x-on:click="$wire.abrirCaja(fondoInicial)">
-            Abrir caja
-          </button>
-        </div>
+        <input type="number" min="0" step="0.01" placeholder="0.00" class="form-input" aria-label="Fondo inicial"
+          style="margin-top:1rem;width:100%;height:3.25rem;font-size:1.6rem;text-align:right;font-weight:600"
+          x-model="fondoInicial" x-init="$el.focus()" x-on:keydown.enter="$wire.abrirCaja(fondoInicial || '0')" />
+        <button type="button" class="btn btn-primary" style="margin-top:.75rem;width:100%;height:3rem;font-size:1.05rem;justify-content:center"
+          x-on:click="$wire.abrirCaja(fondoInicial || '0')">
+          Abrir caja <kbd style="margin-left:.4rem;font-size:.7rem;opacity:.8">Enter</kbd>
+        </button>
       </div>
     @else
       {{-- Arriba y pequeño: pedidos en espera, cotización y efectivo (cada uno abre su menú) --}}

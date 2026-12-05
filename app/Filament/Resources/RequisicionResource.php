@@ -44,11 +44,13 @@ class RequisicionResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Requisiciones';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'requisiciones';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Inventario';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 4;
 
     public static function modulo(): Modulo
     {

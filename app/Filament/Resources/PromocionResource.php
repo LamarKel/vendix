@@ -44,6 +44,8 @@ class PromocionResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Promociones';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|\UnitEnum|null $navigationGroup = 'Configuración';
 
     protected static ?int $navigationSort = 7;

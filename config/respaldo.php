@@ -14,6 +14,10 @@ return [
     'token' => env('VENDIX_NODO_TOKEN'),
     'timeout' => (int) env('VENDIX_RESPALDO_TIMEOUT', 15),
 
+    // Cada cuántos segundos se vuelve a preguntar si el VPS contesta, y cuánto se espera.
+    'revisar_cada' => (int) env('VENDIX_RESPALDO_REVISAR_CADA', 10),
+    'timeout_revision' => 2,
+
     // Filas por tabla en cada página de la copia.
     'pagina' => 1000,
 

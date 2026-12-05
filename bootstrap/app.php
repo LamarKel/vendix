@@ -21,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
+        // PC de respaldo: con internet pasa todo al VPS; sin internet atiende ella (no hace nada
+        // fuera de VENDIX_MODO=respaldo).
+        $middleware->prepend(\App\Http\Middleware\PuenteAlVps::class);
         $middleware->alias([
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,

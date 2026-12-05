@@ -268,8 +268,15 @@ va el internet, factura con NCF apartados; al volver, sube lo pendiente.
   cada minuto solo en modo respaldo). `ReservaNcfRespaldo` aparta bloques
   (`bloques_ncf_respaldo`) avanzando la secuencia del VPS con la fila bloqueada: nunca se repite un
   NCF. En modo respaldo no corre `ecf:procesar-pendientes` (no tiene claves del PAC).
-- Pendiente: fase 2 (el respaldo hace de puente al VPS y atiende solo sin internet, aviso en
-  pantalla), fase 3 (cola de subida sin duplicados, ids propios para lo creado sin internet,
+- Fase 2 (hecha): la caja abre siempre la dirección del respaldo. `PuenteAlVps` (middleware global,
+  solo en modo respaldo) pasa cada request tal cual al VPS si `EstadoVps::enLinea()` (pregunta a
+  `/up`, recuerda 10 s); cambia las URLs del VPS por la del respaldo en la respuesta y quita
+  `Secure` de las cookies si el respaldo va por http. Si no contesta (o se cae en medio), atiende
+  el respaldo con su copia y la franja `filament/hooks/modo-respaldo` (consulta
+  `/respaldo-local/estado`, que nunca se pasa al VPS, y ofrece volver cuando hay internet). La
+  sesión del respaldo usa otra cookie (`<cookie>_respaldo`): sin internet se entra con el mismo
+  usuario y clave.
+- Pendiente: fase 3 (cola de subida sin duplicados, ids propios para lo creado sin internet,
   e-CF en contingencia enviados por el VPS), fase 4 (pruebas de cortes), fase 5 (instalador).
 
 ## Regla de tenancy para features nuevas

@@ -128,3 +128,13 @@ Route::post('/fe/recepcion/api/ecf', RecepcionEcfController::class)
 Route::post('/fe/aprobacioncomercial/api/ecf', AprobacionComercialEcfController::class)
     ->middleware('throttle:30,1')
     ->name('dgii.aprobacioncomercial');
+
+// PC de respaldo: estado propio (lo atiende siempre el respaldo, nunca se pasa al VPS).
+Route::get('/respaldo-local/estado', function () {
+    \App\Support\Respaldo\EstadoVps::olvidar();
+
+    return response()->json([
+        'modo' => config('respaldo.modo'),
+        'en_linea' => \App\Support\Respaldo\EstadoVps::enLinea(),
+    ]);
+})->middleware('throttle:60,1')->name('respaldo.local.estado');

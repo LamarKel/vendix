@@ -34,6 +34,12 @@ class AppServiceProvider extends ServiceProvider
         // crear) da 404 en vez de un error de base de datos.
         Route::pattern('record', '[0-9]+');
 
+        // PC de respaldo: su sesión no se mezcla con la del VPS (las dos viajan en el mismo
+        // navegador). Sin internet, la cajera entra al respaldo con su mismo usuario y clave.
+        if (config('respaldo.modo') === 'respaldo') {
+            config(['session.cookie' => config('session.cookie').'_respaldo']);
+        }
+
         // Un candado por request: nunca debe sobrevivir de una request a la siguiente.
         $this->app->scoped(LicenciaSoloLectura::class);
 

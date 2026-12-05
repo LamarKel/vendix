@@ -123,6 +123,11 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::BODY_END,
                 fn () => view('filament.hooks.errores-livewire'),
             )
+            // PC de respaldo atendiendo sin internet: franja de aviso arriba.
+            ->renderHook(
+                PanelsRenderHook::BODY_START,
+                fn () => \App\Support\Respaldo\EstadoVps::esRespaldo() ? view('filament.hooks.modo-respaldo') : '',
+            )
             // Puente al agente de impresión local (impresoras tipo AGENTE: sin diálogo).
             ->renderHook(
                 PanelsRenderHook::BODY_END,

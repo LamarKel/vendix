@@ -19,6 +19,7 @@ class DatabaseSeeder extends Seeder
             VeterinariaDemoSeeder::class,
             VerduleriaDemoSeeder::class,
             FerreteriaDemoSeeder::class,
+            TiendaRopaDemoSeeder::class,
         ]);
     }
 }

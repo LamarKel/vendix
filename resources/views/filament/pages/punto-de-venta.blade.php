@@ -357,7 +357,9 @@
               @if ((float) $totales['descuento'] > 0)
                 <div><dt>Descuento</dt><dd class="vx-num">-{{ number_format((float) $totales['descuento'], 2) }}</dd></div>
               @endif
-              <div><dt>ITBIS 18%</dt><dd class="vx-num">{{ number_format((float) $totales['itbis_18'], 2) }}</dd></div>
+              @if ((float) $totales['itbis_18'] > 0 || (float) $totales['itbis_16'] == 0 && ! $this->esSinComprobante())
+                <div><dt>ITBIS 18%</dt><dd class="vx-num">{{ number_format((float) $totales['itbis_18'], 2) }}</dd></div>
+              @endif
               @if ((float) $totales['itbis_16'] > 0)
                 <div><dt>ITBIS 16%</dt><dd class="vx-num">{{ number_format((float) $totales['itbis_16'], 2) }}</dd></div>
               @endif
@@ -432,6 +434,7 @@
                 <option value="{{ $valor }}">{{ $etiqueta }}</option>
               @endforeach
             </select>
+            @unless ($this->esSinComprobante())
             <p style="margin-top:.4rem;font-size:.85rem">
               Próximo NCF:
               @if ($this->proximoNcf())
@@ -440,6 +443,7 @@
                 <span class="vx-badge vx-badge-mal">No disponible: carga un rango de NCF</span>
               @endif
             </p>
+            @endunless
           </div>
 
           @include('filament.pages.partials.delivery-pos')

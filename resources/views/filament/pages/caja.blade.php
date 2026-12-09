@@ -323,14 +323,18 @@
               <dt>Subtotal</dt>
               <dd>RD$ {{ number_format((float) $totales['subtotal'], 2) }}</dd>
             </div>
+            @if ((float) $totales['itbis_18'] > 0)
             <div>
               <dt>ITBIS 18%</dt>
               <dd>RD$ {{ number_format((float) $totales['itbis_18'], 2) }}</dd>
             </div>
+            @endif
+            @if ((float) $totales['itbis_16'] > 0)
             <div>
               <dt>ITBIS 16%</dt>
               <dd>RD$ {{ number_format((float) $totales['itbis_16'], 2) }}</dd>
             </div>
+            @endif
             <div>
               <dt>Descuento</dt>
               <dd>-RD$ {{ number_format((float) $totales['descuento'], 2) }}</dd>

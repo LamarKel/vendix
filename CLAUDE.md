@@ -65,6 +65,19 @@ Con `LICENSE_ENABLED=true`, una empresa sin licencia vigente queda en solo lectu
   instalar `firebase/php-jwt`.
 - Sin internet, una licencia ya validada sigue vigente hasta `license_expires_at`.
 
+### Mensualidad por empresa (cobro en el VPS)
+
+`App\Services\SuscripcionService` + `config/suscripciones.php`, independiente de la licencia por
+clave. `empresas.suscripcion_vence_en` null = sin control (pago único, demos). Estados
+(`App\Enums\EstadoSuscripcion`): al día → por vencer (`dias_aviso`, franja naranja solo a quien
+administra) → en gracia (`dias_gracia`, franja roja, todo funciona) → vencida (solo lectura con el
+mismo candado de la licencia) | suspendida (a mano: pantalla `errors/suspendida`, nadie entra, el
+nodo de respaldo tampoco). Lo aplica `VerificarLicencia` antes de la licencia; el super-admin nunca
+queda bloqueado. Empresas → "Registrar pago" (`registrarPago`: suma meses desde el vencimiento
+anterior, o desde hoy si llevaba más de un mes vencida; reactiva; guarda `pagos_suscripcion`),
+"Suspender", "Reactivar" y filtro "Por cobrar". Widget del super-admin `CobrosSuscripcionWidget`
+con WhatsApp de cada empresa. El botón "Pagar por WhatsApp" usa `SUSCRIPCION_CONTACTO_WHATSAPP`.
+
 ### Instalación, uso sin internet y respaldos
 
 Guía completa: `docs/instalacion-local.md` (PC del negocio) y `docs/instalacion-servidor.md` (nube:

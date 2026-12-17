@@ -16,7 +16,7 @@ class AutenticarNodoRespaldo
     {
         $nodo = NodoRespaldo::porToken($request->bearerToken());
 
-        if ($nodo === null || ! $nodo->empresa?->activa) {
+        if ($nodo === null || ! $nodo->empresa?->activa || $nodo->empresa->suscripcion_suspendida_en !== null) {
             return response()->json(['error' => 'Nodo de respaldo no autorizado.'], 401);
         }
 

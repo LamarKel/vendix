@@ -123,6 +123,11 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::BODY_END,
                 fn () => view('filament.hooks.errores-livewire'),
             )
+            // Mensualidad por vencer / vencida (SuscripcionService): franja de aviso arriba.
+            ->renderHook(
+                PanelsRenderHook::BODY_START,
+                fn () => view('filament.hooks.aviso-suscripcion'),
+            )
             // PC de respaldo atendiendo sin internet: franja de aviso arriba.
             ->renderHook(
                 PanelsRenderHook::BODY_START,

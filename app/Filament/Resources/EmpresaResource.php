@@ -2,13 +2,16 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\EstadoSuscripcion;
 use App\Enums\Modulo;
 use App\Enums\PerfilEmpresa;
 use App\Filament\Resources\EmpresaResource\Pages;
 use App\Models\Empresa;
 use App\Models\User;
 use App\Services\RolesEmpresaService;
+use App\Services\SuscripcionService;
 use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -21,8 +24,10 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Hash;
 
 class EmpresaResource extends Resource
@@ -122,6 +127,21 @@ class EmpresaResource extends Resource
                             ->live(),
                     ]),
 
+                Section::make('Mensualidad')
+                    ->description('Control de pago de esta empresa. Sin fecha de vencimiento no hay control (pago único o demo). Los pagos se registran desde la lista de empresas con "Registrar pago".')
+                    ->columns(2)
+                    ->components([
+                        DatePicker::make('suscripcion_vence_en')
+                            ->label('Pagada hasta')
+                            ->helperText('Desde '.config('suscripciones.dias_aviso').' días antes se avisa al administrador. Vencida, tiene '.config('suscripciones.dias_gracia').' días de gracia y luego queda en solo lectura.'),
+
+                        TextInput::make('suscripcion_precio')
+                            ->label('Mensualidad (RD$)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->helperText('Se usa como monto por defecto al registrar un pago.'),
+                    ]),
+
                 Section::make('Módulos')
                     ->description('Qué partes del sistema puede usar esta empresa. Desactivar un módulo solo lo oculta: sus datos existentes se conservan y reaparecen al reactivarlo.')
                     ->columnSpanFull()
@@ -180,6 +200,29 @@ class EmpresaResource extends Resource
                     ->label('Activa')
                     ->boolean(),
 
+                TextColumn::make('estado_suscripcion')
+                    ->label('Mensualidad')
+                    ->state(fn (Empresa $record): EstadoSuscripcion => app(SuscripcionService::class)->estado($record))
+                    ->formatStateUsing(fn (EstadoSuscripcion $state): string => $state->etiqueta())
+                    ->color(fn (EstadoSuscripcion $state): string => $state->color())
+                    ->badge(),
+
+                TextColumn::make('suscripcion_vence_en')
+                    ->label('Pagada hasta')
+                    ->date('d/m/Y')
+                    ->placeholder('—')
+                    ->description(function (Empresa $record): ?string {
+                        $dias = app(SuscripcionService::class)->diasRestantes($record);
+
+                        return match (true) {
+                            $dias === null => null,
+                            $dias > 0 => 'faltan '.$dias.' '.($dias === 1 ? 'día' : 'días'),
+                            $dias === 0 => 'vence hoy',
+                            default => 'vencida hace '.(-$dias).' '.(-$dias === 1 ? 'día' : 'días'),
+                        };
+                    })
+                    ->sortable(),
+
                 TextColumn::make('users_count')
                     ->label('Usuarios')
                     ->counts('users')
@@ -194,8 +237,97 @@ class EmpresaResource extends Resource
             ->filters([
                 TernaryFilter::make('activa')->label('Activa')->default(true),
                 TernaryFilter::make('usa_ecf')->label('Usa e-CF'),
+                SelectFilter::make('cobro')
+                    ->label('Mensualidad')
+                    ->options([
+                        'pendiente' => 'Por cobrar (vence en '.config('suscripciones.dias_aviso').' días o menos)',
+                        'suspendida' => 'Suspendidas',
+                        'sin_control' => 'Sin control (pago único)',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'pendiente' => $query->whereNotNull('suscripcion_vence_en')->whereDate('suscripcion_vence_en', '<=', now()->addDays((int) config('suscripciones.dias_aviso'))),
+                        'suspendida' => $query->whereNotNull('suscripcion_suspendida_en'),
+                        'sin_control' => $query->whereNull('suscripcion_vence_en'),
+                        default => $query,
+                    }),
             ])
             ->recordActions([
+                Action::make('registrarPago')
+                    ->label('Registrar pago')
+                    ->icon('heroicon-o-banknotes')
+                    ->color('success')
+                    ->modalDescription(fn (Empresa $record): string => $record->suscripcion_vence_en
+                        ? 'Pagada hasta el '.$record->suscripcion_vence_en->format('d/m/Y').'. Los meses se suman desde esa fecha.'
+                        : 'Primera mensualidad: los meses se cuentan desde hoy.')
+                    ->schema([
+                        Select::make('meses')
+                            ->label('Meses pagados')
+                            ->options([1 => '1 mes', 2 => '2 meses', 3 => '3 meses', 6 => '6 meses', 12 => '12 meses'])
+                            ->default(1)
+                            ->required()
+                            ->native(false),
+
+                        TextInput::make('monto')
+                            ->label('Monto recibido (RD$)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->placeholder(fn (Empresa $record): string => $record->suscripcion_precio ? 'Mensualidad x meses' : '')
+                            ->helperText('Vacío = mensualidad configurada por la cantidad de meses.'),
+
+                        TextInput::make('nota')
+                            ->label('Nota')
+                            ->placeholder('Transferencia Banreservas, efectivo...')
+                            ->maxLength(255),
+                    ])
+                    ->action(function (Empresa $record, array $data): void {
+                        $pago = app(SuscripcionService::class)->registrarPago(
+                            $record,
+                            (int) $data['meses'],
+                            filled($data['monto'] ?? null) ? (string) $data['monto'] : null,
+                            $data['nota'] ?? null,
+                            auth()->user(),
+                        );
+
+                        Notification::make()
+                            ->title('Pago registrado: '.($record->nombre_comercial ?: $record->razon_social).' queda pagada hasta el '.$pago->hasta->format('d/m/Y'))
+                            ->success()
+                            ->send();
+                    }),
+
+                Action::make('suspender')
+                    ->label('Suspender')
+                    ->icon('heroicon-o-lock-closed')
+                    ->color('danger')
+                    ->visible(fn (Empresa $record): bool => $record->suscripcion_suspendida_en === null)
+                    ->requiresConfirmation()
+                    ->modalHeading('Suspender el servicio')
+                    ->modalDescription('Nadie de esta empresa podrá entrar hasta que la reactives o registres un pago. Sus datos no se tocan.')
+                    ->schema([
+                        TextInput::make('motivo')
+                            ->label('Motivo')
+                            ->default('Falta de pago')
+                            ->required()
+                            ->maxLength(255),
+                    ])
+                    ->action(function (Empresa $record, array $data): void {
+                        app(SuscripcionService::class)->suspender($record, (string) $data['motivo']);
+
+                        Notification::make()->title(($record->nombre_comercial ?: $record->razon_social).' quedó suspendida')->warning()->send();
+                    }),
+
+                Action::make('reactivar')
+                    ->label('Reactivar')
+                    ->icon('heroicon-o-lock-open')
+                    ->color('success')
+                    ->visible(fn (Empresa $record): bool => $record->suscripcion_suspendida_en !== null)
+                    ->requiresConfirmation()
+                    ->modalDescription('La empresa vuelve a entrar ya. Si la mensualidad sigue vencida, quedará en solo lectura: para que funcione completa, registra el pago.')
+                    ->action(function (Empresa $record): void {
+                        app(SuscripcionService::class)->reactivar($record);
+
+                        Notification::make()->title(($record->nombre_comercial ?: $record->razon_social).' reactivada')->success()->send();
+                    }),
+
                 Action::make('crearUsuarioAdmin')
                     ->label('Crear usuario admin')
                     ->icon('heroicon-o-user-plus')

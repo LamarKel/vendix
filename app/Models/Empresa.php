@@ -23,12 +23,16 @@ class Empresa extends Model implements HasName
         'slug', 'rnc', 'razon_social', 'nombre_comercial',
         'direccion', 'telefono', 'email', 'logo',
         'usa_ecf', 'activa', 'perfil',
+        'suscripcion_vence_en', 'suscripcion_precio', 'suscripcion_suspendida_en', 'suscripcion_motivo',
     ];
 
     protected $casts = [
         'usa_ecf' => 'boolean',
         'activa' => 'boolean',
         'perfil' => PerfilEmpresa::class,
+        'suscripcion_vence_en' => 'date',
+        'suscripcion_precio' => 'decimal:2',
+        'suscripcion_suspendida_en' => 'datetime',
     ];
 
     /** @var Collection<string, EmpresaModulo>|null */
@@ -150,5 +154,10 @@ class Empresa extends Model implements HasName
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->useLogName('Empresas');
+    }
+
+    public function pagosSuscripcion(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(PagoSuscripcion::class);
     }
 }

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Filament\Pages\ManageEmpresa;
+use App\Enums\EstadoSuscripcion;
 use App\Services\LicenseService;
+use App\Services\SuscripcionService;
 use App\Support\LicenciaSoloLectura;
 use Closure;
 use Filament\Facades\Filament;
@@ -39,18 +41,32 @@ class VerificarLicencia
     public function __construct(
         private readonly LicenseService $licenseService,
         private readonly LicenciaSoloLectura $soloLectura,
+        private readonly SuscripcionService $suscripciones,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
     {
-        // Si la validación de licencia está desactivada, dejar pasar todo.
-        if (! $this->licenseService->isEnabled()) {
-            return $next($request);
-        }
-
         $tenant = Filament::getTenant();
 
         if ($tenant === null) {
+            return $next($request);
+        }
+
+        // Cobro mensual (SuscripcionService): el super-admin nunca queda bloqueado.
+        if (! $request->user()?->es_super_admin) {
+            $estado = $this->suscripciones->estado($tenant);
+
+            if ($estado === EstadoSuscripcion::SUSPENDIDA) {
+                return $this->suspendida($request, $tenant);
+            }
+
+            if ($estado === EstadoSuscripcion::VENCIDA) {
+                return $this->modoSoloLectura($request, $next, 'Mensualidad vencida', 'El sistema está en modo solo lectura hasta que se registre el pago de la mensualidad.');
+            }
+        }
+
+        // Si la validación de licencia está desactivada, dejar pasar todo.
+        if (! $this->licenseService->isEnabled()) {
             return $next($request);
         }
 
@@ -60,7 +76,25 @@ class VerificarLicencia
             return $next($request);
         }
 
-        // Licencia no válida: modo solo lectura.
+        return $this->modoSoloLectura($request, $next, 'Licencia no válida', 'El sistema está en modo solo lectura. Contacte al administrador para renovar la licencia.');
+    }
+
+    /** Servicio apagado por el super-admin: nadie de la empresa trabaja, ni siquiera lee. */
+    private function suspendida(Request $request, \App\Models\Empresa $empresa): Response
+    {
+        if ($this->isLivewireRequest($request) || $request->expectsJson()) {
+            abort(403, 'El servicio de esta empresa está suspendido.');
+        }
+
+        return response()->view('errors.suspendida', [
+            'empresa' => $empresa,
+            'contacto' => $this->suscripciones->enlaceContacto($empresa),
+        ], 403);
+    }
+
+    private function modoSoloLectura(Request $request, Closure $next, string $titulo, string $mensaje): Response
+    {
+        // Modo solo lectura.
         // Permitir GET, HEAD, OPTIONS sin restricción.
         if ($request->isMethodSafe()) {
             return $next($request);
@@ -83,8 +117,8 @@ class VerificarLicencia
         // Bloquear la operación de escritura.
         if ($request->expectsJson() || $this->isLivewireRequest($request)) {
             Notification::make()
-                ->title('Licencia no válida')
-                ->body('El sistema está en modo solo lectura. Contacte al administrador para renovar la licencia.')
+                ->title($titulo)
+                ->body($mensaje)
                 ->danger()
                 ->persistent()
                 ->send();
@@ -92,10 +126,10 @@ class VerificarLicencia
             // Devolver la respuesta de abort con un 403 no funciona bien con Livewire;
             // devolver la respuesta del siguiente middleware permite que Filament muestre la
             // notificación pero no procese la acción.
-            abort(403, 'Licencia no válida. El sistema está en modo solo lectura.');
+            abort(403, $titulo.'. '.$mensaje);
         }
 
-        abort(403, 'Licencia no válida. El sistema está en modo solo lectura.');
+        abort(403, $titulo.'. '.$mensaje);
     }
 
     private function isLivewireRequest(Request $request): bool

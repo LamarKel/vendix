@@ -88,7 +88,9 @@ class VentaResource extends Resource
 
     public static function infolist(Schema $schema): Schema
     {
-        return $schema->components([
+        // Una sola columna: las tarjetas se apilan a todo el ancho (Comprobante, Líneas, Totales)
+        // en vez de acomodarse en dos columnas desiguales.
+        return $schema->columns(1)->components([
             Section::make('Comprobante')
                 ->columns(3)
                 ->schema([
@@ -204,8 +206,11 @@ class VentaResource extends Resource
                 ->columns(3)
                 ->schema([
                     TextEntry::make('subtotal')->label('Subtotal')->money(fn (Venta $record) => $record->moneda),
-                    TextEntry::make('itbis_18')->label('ITBIS 18%')->money(fn (Venta $record) => $record->moneda),
-                    TextEntry::make('itbis_16')->label('ITBIS 16%')->money(fn (Venta $record) => $record->moneda),
+                    // Solo cuando hay monto, igual que en Caja: una venta sin comprobante no grava ITBIS.
+                    TextEntry::make('itbis_18')->label('ITBIS 18%')->money(fn (Venta $record) => $record->moneda)
+                        ->visible(fn (Venta $record) => (float) $record->itbis_18 > 0),
+                    TextEntry::make('itbis_16')->label('ITBIS 16%')->money(fn (Venta $record) => $record->moneda)
+                        ->visible(fn (Venta $record) => (float) $record->itbis_16 > 0),
                     TextEntry::make('monto_gravado_0')->label('Exento/0%')->money(fn (Venta $record) => $record->moneda),
                     TextEntry::make('descuento')->label('Descuento')->money(fn (Venta $record) => $record->moneda)
                         ->suffix(fn (Venta $record) => $record->descuento_porcentaje !== null

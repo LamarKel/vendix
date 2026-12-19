@@ -767,7 +767,10 @@ class CompraResource extends Resource
             ])
             ->recordActions([
                 \App\Support\DocumentoImprimible::accion('compra'),
-                ViewAction::make(),
+                // Se indica la vista de forma explícita: la tabla también se usa dentro del modal
+                // de ComprasListadoModal (Livewire), donde no hay página de recurso que la aporte.
+                ViewAction::make()
+                    ->schema(fn (Schema $schema) => self::infolist($schema)),
 
                 Action::make('anular')
                     ->label('Anular')

@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Impresion;
+
+use App\Enums\AnchoPapel;
+use App\Enums\ModuloImpresion;
+use App\Models\Comanda;
+use App\Models\Empresa;
+use App\Models\Impresora;
+use App\Models\User;
+use App\Support\DocumentoComanda;
+use Illuminate\Support\Str;
+use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
+use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
+use Mike42\Escpos\Printer;
+use Throwable;
+
+/**
+ * Papeles del restaurante, con los mismos tres modos que el ticket de venta (red, agente, navegador).
+ *
+ * Con una sola impresora en el negocio no hay que configurar nada: sin impresora de Cocina, la
+ * comanda sale por la de Facturación. El día que compren otra, se registra con el módulo Cocina.
+ */
+class ImpresionComandaService
+{
+    public function __construct(private readonly ImpresionService $impresion) {}
+
+    public function impresora(Empresa $empresa, ?User $usuario, string $tipo): ?Impresora
+    {
+        $cocina = $tipo === DocumentoComanda::CUENTA ? null : Impresora::query()
+            ->where('empresa_id', $empresa->id)
+            ->activas()
+            ->porModulo(ModuloImpresion::COCINA)
+            ->orderByDesc('predeterminada')
+            ->first();
+
+        return $cocina ?? $this->impresion->resolverImpresora(ModuloImpresion::FACTURACION, $usuario);
+    }
+
+    /**
+     * Un fallo de impresión nunca deshace el pedido: se devuelve para avisar y reimprimir.
+     *
+     * @return array{modo: 'red'|'agente'|'navegador', exito: bool, error: ?string, url: string, agente?: array<string, string>}
+     */
+    public function imprimir(Comanda $comanda, DocumentoComanda $documento, ?Impresora $impresora, string $url): array
+    {
+        $ancho = $impresora?->ancho_papel ?? AnchoPapel::MM80;
+        $url .= (str_contains($url, '?') ? '&' : '?').'ancho='.$ancho->value;
+
+        if ($impresora?->esDeAgente()) {
+            return ['modo' => 'agente', 'exito' => true, 'error' => null, 'url' => $url, 'agente' => [
+                'impresora' => (string) ($impresora->nombre_sistema ?? ''),
+                'datos' => base64_encode($this->bytes($documento, $ancho)),
+                'titulo' => 'Vendix '.$comanda->etiquetaNumero(),
+            ]];
+        }
+
+        if ($impresora?->esDeRed()) {
+            try {
+                $printer = new Printer(new NetworkPrintConnector($impresora->ip, $impresora->puerto ?? 9100, 5));
+                $this->escribir($printer, $documento, $ancho);
+                $printer->cut();
+                $printer->close();
+            } catch (Throwable) {
+                return ['modo' => 'red', 'exito' => false, 'url' => $url,
+                    'error' => "La impresora «{$impresora->nombre}» no responde. Revisa que esté encendida y con papel."];
+            }
+
+            return ['modo' => 'red', 'exito' => true, 'error' => null, 'url' => $url];
+        }
+
+        return ['modo' => 'navegador', 'exito' => true, 'error' => null, 'url' => $url];
+    }
+
+    public function bytes(DocumentoComanda $documento, AnchoPapel $ancho): string
+    {
+        $conector = new DummyPrintConnector;
+        $printer = new Printer($conector);
+        $this->escribir($printer, $documento, $ancho);
+        $printer->cut();
+        $datos = $conector->getData();
+        $printer->close();
+
+        return $datos;
+    }
+
+    private function escribir(Printer $printer, DocumentoComanda $doc, AnchoPapel $ancho): void
+    {
+        $columnas = $ancho->columnas();
+        // Las térmicas no traen la tabla de acentos por defecto: se imprime en ASCII.
+        $linea = fn (string $texto, int $cols) => $printer->text(wordwrap(Str::ascii($texto), $cols, "\n", true)."\n");
+        $separador = fn () => $printer->text(str_repeat('-', $columnas)."\n");
+
+        $printer->setJustification(Printer::JUSTIFY_CENTER);
+        $printer->setEmphasis(true);
+        $linea($doc->encabezado, $columnas);
+        $printer->setTextSize(2, 2);
+        $linea($doc->titulo, intdiv($columnas, 2));
+        $printer->setTextSize(1, 1);
+        $printer->setEmphasis(false);
+        $printer->setJustification(Printer::JUSTIFY_LEFT);
+
+        foreach ($doc->datos as $dato) {
+            $linea($dato, $columnas);
+        }
+
+        $separador();
+
+        foreach ($doc->lineas as $l) {
+            if ($l['importe'] !== null) {
+                $texto = "{$l['cantidad']} x {$l['descripcion']}";
+                $partes = explode("\n", wordwrap(Str::ascii($texto), $columnas - strlen($l['importe']) - 1, "\n", true));
+                $ultima = array_pop($partes);
+                foreach ($partes as $parte) {
+                    $printer->text($parte."\n");
+                }
+                $printer->text($ultima.str_repeat(' ', max(1, $columnas - strlen($ultima) - strlen($l['importe']))).$l['importe']."\n");
+
+                continue;
+            }
+
+            // Cocina: letra al doble de alto para leerse de lejos.
+            $printer->setEmphasis(true);
+            $printer->setTextSize(1, 2);
+            $linea("{$l['cantidad']} x {$l['descripcion']}", $columnas);
+            $printer->setTextSize(1, 1);
+            $printer->setEmphasis(false);
+
+            if ($l['nota'] !== null) {
+                $linea('   >> '.mb_strtoupper($l['nota']), $columnas);
+            }
+        }
+
+        $separador();
+
+        if ($doc->total !== null) {
+            $printer->setEmphasis(true);
+            $printer->setTextSize(1, 2);
+            $printer->text('TOTAL'.str_repeat(' ', max(1, $columnas - 5 - strlen('RD$ '.$doc->total))).'RD$ '.$doc->total."\n");
+            $printer->setTextSize(1, 1);
+            $printer->setEmphasis(false);
+        }
+
+        if ($doc->pie !== null) {
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $linea($doc->pie, $columnas);
+            $printer->setJustification(Printer::JUSTIFY_LEFT);
+        }
+
+        $printer->feed(2);
+    }
+}

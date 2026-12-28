@@ -8,12 +8,14 @@ enum PerfilEmpresa: string
 {
     case FACTURACION = 'facturacion';
     case RETAIL = 'retail';
+    case RESTAURANTE = 'restaurante';
 
     public function etiqueta(): string
     {
         return match ($this) {
             self::FACTURACION => 'Facturación',
             self::RETAIL => 'Retail',
+            self::RESTAURANTE => 'Restaurante',
         };
     }
 
@@ -22,6 +24,7 @@ enum PerfilEmpresa: string
         return match ($this) {
             self::FACTURACION => 'Facturación general, compras, inventario y cuentas',
             self::RETAIL => 'Punto de venta para ferreterías, minimarkets, colmados y tiendas: inventario, compras, crédito y e-CF',
+            self::RESTAURANTE => 'Mesas, comandas a cocina, para llevar y delivery, con caja, inventario y e-CF',
         };
     }
 
@@ -56,6 +59,21 @@ enum PerfilEmpresa: string
                 Modulo::COMPRAS_STOCK_BAJO,
                 Modulo::DEVOLUCIONES,
                 Modulo::CUENTAS_POR_COBRAR,
+                Modulo::CUENTAS_POR_PAGAR,
+                Modulo::ECF_SECUENCIAS,
+                Modulo::AUDITORIA,
+            ],
+            self::RESTAURANTE => [
+                ...$base,
+                Modulo::RESTAURANTE,
+                Modulo::MAESTROS_DESCUENTOS,
+                Modulo::VENTAS_ARQUEO_CAJA,
+                Modulo::VENTAS_DELIVERY,
+                Modulo::INVENTARIO_KARDEX,
+                Modulo::INVENTARIO_MERMAS,
+                Modulo::INVENTARIO_LOCALIDADES,
+                Modulo::COMPRAS,
+                Modulo::COMPRAS_STOCK_BAJO,
                 Modulo::CUENTAS_POR_PAGAR,
                 Modulo::ECF_SECUENCIAS,
                 Modulo::AUDITORIA,

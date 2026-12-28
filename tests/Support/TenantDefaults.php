@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use App\Models\AreaRestaurante;
 use App\Models\Caja;
 use App\Models\Categoria;
 use App\Models\Cliente;
@@ -49,6 +50,7 @@ class TenantDefaults
         User::class,
         Descuento::class,
         Caja::class,
+        AreaRestaurante::class,
     ];
 
     private static ?int $empresaId = null;

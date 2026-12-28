@@ -16,6 +16,7 @@ enum OrigenVenta: string
     case POS = 'pos';
     case POS_TACTIL = 'pos_tactil';
     case COTIZACION = 'cotizacion';
+    case RESTAURANTE = 'restaurante';
 
     public function etiqueta(): string
     {
@@ -23,6 +24,7 @@ enum OrigenVenta: string
             self::POS => 'Punto de venta',
             self::POS_TACTIL => 'POS táctil',
             self::COTIZACION => 'Cotización',
+            self::RESTAURANTE => 'Restaurante (mesas)',
         };
     }
 }

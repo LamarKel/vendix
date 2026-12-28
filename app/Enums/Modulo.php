@@ -31,6 +31,8 @@ enum Modulo: string
     case VENTAS_DELIVERY = 'ventas_delivery';
     case VENTAS_DESPACHOS = 'ventas_despachos';
 
+    case RESTAURANTE = 'restaurante';
+
     case INVENTARIO_KARDEX = 'inventario_kardex';
     case INVENTARIO_MERMAS = 'inventario_mermas';
     case INVENTARIO_LOCALIDADES = 'inventario_localidades';
@@ -67,6 +69,7 @@ enum Modulo: string
             self::VENTAS_PEDIDOS => 'Pedidos a caja (vendedor de piso)',
             self::VENTAS_DELIVERY => 'Delivery (motoristas)',
             self::VENTAS_DESPACHOS => 'Despachos y conduces (entregas por partes)',
+            self::RESTAURANTE => 'Restaurante (mesas y comandas)',
             self::INVENTARIO_KARDEX => 'Kardex',
             self::INVENTARIO_MERMAS => 'Mermas',
             self::INVENTARIO_LOCALIDADES => 'Sucursales y localidades',
@@ -96,6 +99,8 @@ enum Modulo: string
 
             self::VENTAS_POS, self::VENTAS_LISTADO, self::VENTAS_ARQUEO_CAJA,
             self::VENTAS_CAJAS, self::VENTAS_PEDIDOS, self::VENTAS_DELIVERY, self::VENTAS_DESPACHOS => 'Ventas',
+
+            self::RESTAURANTE => 'Restaurante',
 
             self::INVENTARIO_KARDEX, self::INVENTARIO_MERMAS, self::INVENTARIO_LOCALIDADES => 'Inventario',
 
@@ -132,6 +137,7 @@ enum Modulo: string
     {
         return match ($this) {
             self::VENTAS_POS => [self::MAESTROS_PRODUCTOS],
+            self::RESTAURANTE => [self::MAESTROS_PRODUCTOS],
             self::DEVOLUCIONES => [self::COMPRAS],
             self::CUENTAS_POR_COBRAR => [self::VENTAS_LISTADO],
             self::CUENTAS_POR_PAGAR => [self::COMPRAS],

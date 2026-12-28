@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\PerfilEmpresa;
 use App\Models\Empresa;
 use App\Models\Role;
 use App\Models\User;
@@ -125,6 +126,16 @@ class RolesEmpresaService
                 'conteos.contar',
             ]);
 
+            if ($empresa->perfil === PerfilEmpresa::RESTAURANTE) {
+                $vendedor->givePermissionTo(['comandas.tomar', 'comandas.cobrar']);
+
+                // El mesero toma y envía; cobrar es de la caja y anular lo enviado, del supervisor.
+                $this->rolSeguro([
+                    'empresa_id' => $empresa->id,
+                    'name' => 'Mesero',
+                    'guard_name' => 'web',
+                ])->syncPermissions(['comandas.tomar', 'productos.ver']);
+            }
         });
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();

@@ -234,6 +234,36 @@ cada entrega al volver (`DeliveryService::rendirEntrega()`, botón "Recibir dine
 `asignar()` no le da otro delivery mientras deba (`efectivoSinRendir()`); lo rendido ya no se pide al
 cuadrar. "Recibir dinero" también funciona con la opción apagada. Ferretería no usa esto: usa Despachos.
 
+### Restaurante (mesas y comandas)
+
+`App\Services\ComandaService` + página Restaurante → Mesas (`App\Filament\Pages\Mesas`,
+`Modulo::RESTAURANTE`, perfil `PerfilEmpresa::RESTAURANTE`). Es un módulo de Vendix, no copia del de
+facturacion-ecf. `comandas` = cuenta abierta (`TipoComanda`: mesa, llevar, delivery); la mesa no guarda
+estado: está ocupada si tiene comanda viva (índice único parcial `comandas_mesa_abierta_unica`).
+Todo cambio bloquea la comanda; el precio se fija al pedir y lo lee el servidor. Varias presentaciones
+activas de un producto = un botón por tamaño en el menú. La existencia se revisa al PEDIR (contando
+otras cuentas abiertas), porque al cobrar ya se sirvió.
+
+- Pantalla completa (layout base, como el POS táctil): solo el plano; la cuenta es un cajón que sale al
+  tocar una mesa y «Agregar artículos» abre el menú con `productos.imagen`. El plano se dibuja ahí mismo
+  («Editar plano», `mesas.administrar`): piezas en unidades de 1200 x 700 (`Mesa::PLANO_*`), mesas en
+  `mesas` (x, y, ancho, alto, giro, forma) y paredes, barra, caja... en `areas_restaurante.elementos`.
+  `PlanoService::guardar()` valida todo lo que manda el navegador; una mesa quitada se borra, o se
+  desactiva si tiene historial, y no se puede quitar con la cuenta abierta. El reparto de sillas está
+  en `Mesa::sillas()` y repetido en el editor (JavaScript de `mesas.blade.php`): cambiar los dos.
+- Cocina: cada `enviar()` numera un envío (`comanda_detalles.envio`) y se imprime solo lo nuevo. Lo
+  enviado no se borra: `anularLinea()` exige `comandas.anular` y motivo, guarda quién y sale un aviso.
+  Envío 0 = línea que no va a cocina (cargo `ENVIO` del delivery).
+- `cobrar()` exige caja abierta, envía lo pendiente, registra la venta (`OrigenVenta::RESTAURANTE`) y
+  liga el delivery al motorista en la misma transacción. Efectivo, tarjeta y vuelto los valida el service.
+- Papeles: `App\Support\DocumentoComanda` (cocina, anulación, cuenta) es la única fuente para térmica
+  (`ImpresionComandaService`) y navegador (`route('comandas.imprimir')`). Sin impresora con módulo
+  Cocina, la comanda sale por la de Facturación.
+- Permisos: `comandas.tomar`, `comandas.cobrar`, `comandas.anular`, `mesas.administrar`. Rol Mesero solo
+  en empresas con perfil restaurante. Demo: `RestauranteDemoSeeder` (`demo-restaurante`).
+- Pendiente: extras con precio, combos, receta (rebajar ingredientes), 10 % de propina legal (no se
+  calcula: afecta total, ticket, 607 y e-CF) y vender sin internet (no pasa al respaldo local).
+
 ### Despachos (ferretería)
 
 Se cobra primero; la mercancía sale después y por partes. `ventas.estado_despacho` (null = se

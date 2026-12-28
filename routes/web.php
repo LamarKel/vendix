@@ -87,6 +87,13 @@ Route::middleware(['auth', EstablecerEmpresaPermisos::class, 'throttle:pdf'])->g
         ->middleware('can:ventas.imprimir')
         ->name('ventas.ticket');
 
+    // Comanda de cocina, anulación o cuenta (restaurante).
+    Route::get('/comandas/{comanda}/imprimir/{tipo}', \App\Http\Controllers\ComandaTicketController::class)
+        ->whereNumber('comanda')
+        ->whereIn('tipo', ['cocina', 'anulacion', 'cuenta'])
+        ->middleware('can:comandas.tomar')
+        ->name('comandas.imprimir');
+
     Route::get('/impresoras/{impresora}/prueba', ImpresoraPruebaController::class)
         ->middleware('can:impresoras.administrar')
         ->name('impresoras.prueba');

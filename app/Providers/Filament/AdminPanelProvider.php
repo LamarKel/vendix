@@ -61,6 +61,7 @@ class AdminPanelProvider extends PanelProvider
             // (vendor/filament/filament/resources/views/components/sidebar/group.blade.php), y
             // se prefirió conservar los íconos de los ítems, que se ven en cada dropdown.
             ->navigationGroups([
+                NavigationGroup::make('Restaurante'),
                 NavigationGroup::make('Ventas'),
                 NavigationGroup::make('Compras')->collapsed(),
                 NavigationGroup::make('Inventario')->collapsed(),

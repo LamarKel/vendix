@@ -1,0 +1,79 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Enums\EstadoComanda;
+use App\Enums\TipoComanda;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** Cuenta abierta de una mesa, para llevar o de delivery. Solo la escribe ComandaService. */
+class Comanda extends Model
+{
+    protected $fillable = [
+        'empresa_id', 'numero', 'tipo', 'mesa_id', 'mesero_id', 'comensales',
+        'cliente_nombre', 'telefono', 'direccion', 'estado', 'total', 'ultimo_envio',
+        'venta_id', 'cerrada_en', 'cerrada_por', 'motivo_cancelacion',
+    ];
+
+    protected $casts = [
+        'tipo' => TipoComanda::class,
+        'estado' => EstadoComanda::class,
+        'total' => 'decimal:2',
+        'numero' => 'integer',
+        'comensales' => 'integer',
+        'ultimo_envio' => 'integer',
+        'cerrada_en' => 'datetime',
+    ];
+
+    protected $attributes = ['estado' => 'abierta', 'total' => 0, 'ultimo_envio' => 0, 'comensales' => 1];
+
+    public function empresa(): BelongsTo
+    {
+        return $this->belongsTo(Empresa::class);
+    }
+
+    public function mesa(): BelongsTo
+    {
+        return $this->belongsTo(Mesa::class);
+    }
+
+    public function mesero(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'mesero_id');
+    }
+
+    public function venta(): BelongsTo
+    {
+        return $this->belongsTo(Venta::class);
+    }
+
+    public function detalles(): HasMany
+    {
+        return $this->hasMany(ComandaDetalle::class)->orderBy('id');
+    }
+
+    public function scopeVivas(Builder $query): Builder
+    {
+        return $query->whereIn('estado', EstadoComanda::vivas());
+    }
+
+    public function etiquetaNumero(): string
+    {
+        return 'C-'.str_pad((string) $this->numero, 4, '0', STR_PAD_LEFT);
+    }
+
+    /** "Mesa 4", "Para llevar: Ana"... lo que identifica la cuenta en pantalla y en papel. */
+    public function titulo(): string
+    {
+        if ($this->tipo === TipoComanda::MESA) {
+            return 'Mesa '.$this->mesa?->nombre;
+        }
+
+        return $this->tipo->etiqueta().($this->cliente_nombre ? ': '.$this->cliente_nombre : '');
+    }
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>{{ $documento->titulo }}</title>
+    @include('impresoras._estilos-ticket', ['anchoPapel' => $anchoPapel])
+    <style>
+        .titulo { font-size: 20px; font-weight: bold; }
+        .plato { font-size: 15px; font-weight: bold; }
+        .total { font-size: 15px; font-weight: bold; }
+    </style>
+</head>
+<body onload="window.print()">
+<script>window.onafterprint = function() { window.close(); };</script>
+    <div class="hoja">
+        <p class="centro negrita">{{ $documento->encabezado }}</p>
+        <p class="centro titulo">{{ $documento->titulo }}</p>
+        @foreach ($documento->datos as $dato)
+            <p>{{ $dato }}</p>
+        @endforeach
+        <div class="separador"></div>
+        @foreach ($documento->lineas as $linea)
+            @if ($linea['importe'] !== null)
+                <table><tr><td>{{ $linea['cantidad'] }} x {{ $linea['descripcion'] }}</td><td class="derecha">{{ $linea['importe'] }}</td></tr></table>
+            @else
+                <p class="plato">{{ $linea['cantidad'] }} x {{ $linea['descripcion'] }}</p>
+                @if ($linea['nota'])<p class="negrita">&nbsp;&nbsp;&gt;&gt; {{ mb_strtoupper($linea['nota']) }}</p>@endif
+            @endif
+        @endforeach
+        <div class="separador"></div>
+        @if ($documento->total !== null)
+            <table class="total"><tr><td>TOTAL</td><td class="derecha">RD$ {{ $documento->total }}</td></tr></table>
+        @endif
+        @if ($documento->pie)<p class="centro">{{ $documento->pie }}</p>@endif
+    </div>
+</body>
+</html>

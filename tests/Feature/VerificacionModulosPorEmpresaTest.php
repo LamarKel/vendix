@@ -197,6 +197,7 @@ class VerificacionModulosPorEmpresaTest extends TestCase
         app(ModulosEmpresaService::class)->actualizarModulos($empresa, [
             Modulo::MAESTROS_PRODUCTOS->value => false,
             Modulo::VENTAS_POS->value => false,
+            Modulo::RESTAURANTE->value => false,
         ]);
 
         $empresa = $empresa->fresh();

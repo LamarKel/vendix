@@ -77,6 +77,12 @@ class Permisos
                 'caja.autorizar_salida' => 'Autorizar salidas de efectivo con su PIN (supervisor)',
                 'arqueo.cerrar_ajeno' => 'Cerrar cajas de otros cajeros (no solo la propia)',
             ],
+            'Restaurante' => [
+                'comandas.tomar' => 'Abrir mesas, tomar órdenes y enviarlas a cocina',
+                'comandas.cobrar' => 'Cobrar las cuentas de las mesas',
+                'comandas.anular' => 'Anular platos ya enviados a cocina y cancelar cuentas (supervisor)',
+                'mesas.administrar' => 'Crear y editar áreas y mesas',
+            ],
             'Delivery' => [
                 'delivery.asignar' => 'Facturar ventas como delivery y asignarlas a un motorista',
                 'delivery.gestionar' => 'Abrir y cerrar turnos de delivery (fondo de cambio y cuadre del motorista)',

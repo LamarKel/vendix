@@ -1,0 +1,511 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Enums\EstadoComanda;
+use App\Enums\FormaPago;
+use App\Enums\OrigenVenta;
+use App\Enums\TipoComanda;
+use App\Enums\TipoVenta;
+use App\Models\Comanda;
+use App\Models\ComandaDetalle;
+use App\Models\Empresa;
+use App\Models\Mesa;
+use App\Models\Producto;
+use App\Models\ProductoPresentacion;
+use App\Models\StockLocalidad;
+use App\Models\User;
+use App\Models\Venta;
+use App\Support\ComprobanteVenta;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+/**
+ * Comandas de restaurante.
+ *
+ * - Todo cambio bloquea la fila de la comanda: dos meseros en la misma mesa no se pisan y dos cajas
+ *   no cobran la misma cuenta.
+ * - El precio se fija al pedir (el que vio el cliente) y lo lee el servidor, nunca el navegador.
+ * - Lo que ya se envió a cocina no se borra: se ANULA con permiso, motivo y quién lo hizo.
+ */
+class ComandaService
+{
+    public function __construct(
+        private readonly VentaService $ventas,
+        private readonly LocalidadService $localidades,
+    ) {}
+
+    public function abrirMesa(Empresa $empresa, int $mesaId, User $mesero, int $comensales = 1): Comanda
+    {
+        $this->exigir($mesero, 'comandas.tomar', 'No tienes permiso para abrir mesas.');
+
+        return DB::transaction(function () use ($empresa, $mesaId, $mesero, $comensales) {
+            $mesa = Mesa::where('empresa_id', $empresa->id)->where('activa', true)->lockForUpdate()->find($mesaId);
+
+            if ($mesa === null) {
+                throw new RuntimeException('Esa mesa no existe o está inactiva.');
+            }
+
+            if ($mesa->comandaViva()->exists()) {
+                throw new RuntimeException("La mesa {$mesa->nombre} ya está ocupada.");
+            }
+
+            return $this->crear($empresa, $mesero, [
+                'tipo' => TipoComanda::MESA,
+                'mesa_id' => $mesa->id,
+                'comensales' => max(1, min(99, $comensales)),
+            ]);
+        });
+    }
+
+    /** @param array{cliente_nombre?: ?string, telefono?: ?string, direccion?: ?string} $datos */
+    public function abrirOrden(Empresa $empresa, TipoComanda $tipo, User $mesero, array $datos): Comanda
+    {
+        $this->exigir($mesero, 'comandas.tomar', 'No tienes permiso para tomar órdenes.');
+
+        $nombre = trim((string) ($datos['cliente_nombre'] ?? ''));
+        $direccion = trim((string) ($datos['direccion'] ?? ''));
+
+        if ($tipo === TipoComanda::MESA) {
+            throw new RuntimeException('Para una mesa, tócala en el plano.');
+        }
+
+        if ($nombre === '') {
+            throw new RuntimeException('Escribe el nombre del cliente.');
+        }
+
+        if ($tipo === TipoComanda::DELIVERY && mb_strlen($direccion) < 3) {
+            throw new RuntimeException('Escribe la dirección del delivery.');
+        }
+
+        return DB::transaction(function () use ($empresa, $tipo, $mesero, $datos, $nombre, $direccion) {
+            $comanda = $this->crear($empresa, $mesero, [
+                'tipo' => $tipo,
+                'cliente_nombre' => mb_substr($nombre, 0, 120),
+                'telefono' => mb_substr(trim((string) ($datos['telefono'] ?? '')), 0, 30) ?: null,
+                'direccion' => $tipo === TipoComanda::DELIVERY ? mb_substr($direccion, 0, 255) : null,
+            ]);
+
+            if ($tipo === TipoComanda::DELIVERY) {
+                // Mismo producto de servicio "ENVIO" que usa la caja; envío 0 = no sale en cocina.
+                $envio = app(DeliveryService::class)->productoEnvio($empresa);
+
+                if (bccomp((string) $envio->precio, '0', 2) > 0) {
+                    $comanda->detalles()->create([
+                        'producto_id' => $envio->id, 'descripcion' => $envio->nombre, 'cantidad' => 1,
+                        'precio_unitario' => $envio->precio, 'envio' => 0, 'enviado_en' => now(),
+                    ]);
+                    $this->recalcular($comanda);
+                }
+            }
+
+            return $comanda;
+        });
+    }
+
+    public function agregar(Empresa $empresa, int $comandaId, User $usuario, int $productoId, ?int $presentacionId = null): ComandaDetalle
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para tomar órdenes.');
+
+        return DB::transaction(function () use ($empresa, $comandaId, $usuario, $productoId, $presentacionId) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+            $producto = Producto::where('empresa_id', $empresa->id)->where('activo', true)->find($productoId);
+
+            if ($producto === null) {
+                throw new RuntimeException('Ese producto no existe o está inactivo.');
+            }
+
+            if ($producto->tipo_venta === TipoVenta::PESADO) {
+                throw new RuntimeException("«{$producto->nombre}» se vende por peso: cóbralo desde la caja.");
+            }
+
+            $presentacion = $presentacionId === null
+                ? $producto->presentacionBase()
+                : ProductoPresentacion::where('empresa_id', $empresa->id)->where('producto_id', $producto->id)->where('activa', true)->find($presentacionId);
+
+            if ($presentacionId !== null && $presentacion === null) {
+                throw new RuntimeException("Esa presentación de «{$producto->nombre}» no es válida.");
+            }
+
+            $this->exigirExistencia($empresa, $usuario, $producto, (string) ($presentacion?->factor ?? 1));
+
+            // Mismo plato, sin enviar y sin nota: se suma a la línea en vez de repetirla.
+            $detalle = $comanda->detalles()
+                ->where('producto_id', $producto->id)->where('presentacion_id', $presentacion?->id)
+                ->whereNull('envio')->whereNull('anulado_en')->whereNull('nota')->first();
+
+            if ($detalle !== null) {
+                $detalle->update(['cantidad' => bcadd((string) $detalle->cantidad, '1', 3)]);
+            } else {
+                $detalle = $comanda->detalles()->create([
+                    'producto_id' => $producto->id,
+                    'presentacion_id' => $presentacion?->id,
+                    'descripcion' => mb_substr($presentacion !== null && ! $presentacion->es_base
+                        ? "{$producto->nombre} - {$presentacion->nombre}"
+                        : $producto->nombre, 0, 255),
+                    'cantidad' => 1,
+                    'precio_unitario' => $presentacion?->precio ?? $producto->precio,
+                ]);
+            }
+
+            // Pidieron algo más después de pedir la cuenta: vuelve a estar abierta.
+            $comanda->estado = EstadoComanda::ABIERTA;
+            $this->recalcular($comanda);
+
+            return $detalle;
+        });
+    }
+
+    /** Suma o resta a una línea que no se ha enviado; en cero se quita. */
+    public function cambiarCantidad(Empresa $empresa, int $comandaId, User $usuario, int $detalleId, int $delta): void
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para tomar órdenes.');
+
+        DB::transaction(function () use ($empresa, $comandaId, $usuario, $detalleId, $delta) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+            $detalle = $this->lineaSinEnviar($comanda, $detalleId);
+            $cantidad = bcadd((string) $detalle->cantidad, (string) $delta, 3);
+
+            if (bccomp($cantidad, '999', 3) > 0) {
+                throw new RuntimeException('La cantidad no puede pasar de 999.');
+            }
+
+            if ($delta > 0) {
+                $factor = (string) (ProductoPresentacion::whereKey($detalle->presentacion_id)->value('factor') ?? 1);
+                $this->exigirExistencia($empresa, $usuario, $detalle->producto, bcmul($factor, (string) $delta, 3));
+            }
+
+            bccomp($cantidad, '0', 3) <= 0 ? $detalle->delete() : $detalle->update(['cantidad' => $cantidad]);
+            $this->recalcular($comanda);
+        });
+    }
+
+    public function anotar(Empresa $empresa, int $comandaId, User $usuario, int $detalleId, string $nota): void
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para tomar órdenes.');
+
+        DB::transaction(function () use ($empresa, $comandaId, $detalleId, $nota) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+            $this->lineaSinEnviar($comanda, $detalleId)->update(['nota' => mb_substr(trim($nota), 0, 150) ?: null]);
+        });
+    }
+
+    /** Envía a cocina lo que falta por enviar. Devuelve el número del envío, o null si no había nada. */
+    public function enviar(Empresa $empresa, int $comandaId, User $usuario): ?int
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para tomar órdenes.');
+
+        return DB::transaction(fn () => $this->enviarPendientes($this->bloquear($empresa, $comandaId)));
+    }
+
+    /** Anula una línea que ya salió a cocina: queda registrada con quién y por qué. */
+    public function anularLinea(Empresa $empresa, int $comandaId, User $usuario, int $detalleId, string $motivo): ComandaDetalle
+    {
+        $this->exigir($usuario, 'comandas.anular', 'No tienes permiso para anular lo que ya se envió a cocina.');
+        $motivo = $this->motivo($motivo);
+
+        return DB::transaction(function () use ($empresa, $comandaId, $usuario, $detalleId, $motivo) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+            $detalle = $comanda->detalles()->whereNotNull('envio')->whereNull('anulado_en')->find($detalleId);
+
+            if ($detalle === null) {
+                throw new RuntimeException('Esa línea ya no se puede anular.');
+            }
+
+            $detalle->update(['anulado_en' => now(), 'anulado_por' => $usuario->id, 'motivo_anulacion' => $motivo]);
+            $this->recalcular($comanda);
+
+            return $detalle;
+        });
+    }
+
+    public function pedirCuenta(Empresa $empresa, int $comandaId, User $usuario): Comanda
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para tomar órdenes.');
+
+        return DB::transaction(function () use ($empresa, $comandaId) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+
+            if ($comanda->detalles()->whereNull('anulado_en')->doesntExist()) {
+                throw new RuntimeException('La cuenta no tiene productos.');
+            }
+
+            if ($comanda->detalles()->whereNull('envio')->exists()) {
+                throw new RuntimeException('Hay productos sin enviar a cocina. Envíalos o quítalos antes de imprimir la cuenta.');
+            }
+
+            $comanda->update(['estado' => EstadoComanda::POR_COBRAR]);
+
+            return $comanda;
+        });
+    }
+
+    public function mover(Empresa $empresa, int $comandaId, User $usuario, int $mesaId): Comanda
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para mover mesas.');
+
+        return DB::transaction(function () use ($empresa, $comandaId, $mesaId) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+
+            if ($comanda->tipo !== TipoComanda::MESA) {
+                throw new RuntimeException('Solo se mueven las cuentas de una mesa.');
+            }
+
+            $mesa = Mesa::where('empresa_id', $empresa->id)->where('activa', true)->lockForUpdate()->find($mesaId);
+
+            if ($mesa === null || $mesa->comandaViva()->exists()) {
+                throw new RuntimeException('Esa mesa no está libre.');
+            }
+
+            $comanda->update(['mesa_id' => $mesa->id]);
+
+            return $comanda->setRelation('mesa', $mesa);
+        });
+    }
+
+    /**
+     * Cobra la cuenta: registra la venta, cierra la comanda y libera la mesa en una transacción. Lo
+     * que no se había enviado a cocina se envía aquí (para llevar: se cobra y sale la comanda).
+     *
+     * @param  array{forma_pago: string, efectivo?: ?string, tarjeta?: ?string, comprobante?: ?string, cliente_id?: ?int, turno_id?: ?int, cobra_motorista?: bool}  $pago
+     * @return array{venta: Venta, envio: ?int}
+     */
+    public function cobrar(Empresa $empresa, int $comandaId, User $cajero, array $pago): array
+    {
+        $this->exigir($cajero, 'comandas.cobrar', 'No tienes permiso para cobrar cuentas.');
+
+        return DB::transaction(function () use ($empresa, $comandaId, $cajero, $pago) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+            $arqueo = app(ArqueoCajaService::class)->arqueoAbiertoDe($cajero->id, $empresa);
+
+            if ($arqueo === null) {
+                throw new RuntimeException('Debes abrir la caja antes de cobrar.');
+            }
+
+            $envio = $this->enviarPendientes($comanda);
+            $lineas = $this->lineasParaVenta($comanda);
+
+            if ($lineas === []) {
+                throw new RuntimeException('La cuenta no tiene productos.');
+            }
+
+            $total = $this->ventas->previsualizar(['lineas' => $lineas], $empresa)['total'];
+
+            $venta = $this->ventas->registrar([
+                'origen' => OrigenVenta::RESTAURANTE,
+                'user_id' => $cajero->id,
+                'cliente_id' => $pago['cliente_id'] ?? null,
+                'arqueo_caja_id' => $arqueo->id,
+                'caja_id' => $arqueo->caja_id,
+                'lineas' => $lineas,
+                ...ComprobanteVenta::aDatosVenta($pago['comprobante'] ?? null, $empresa),
+                ...$this->desglose($pago, $total),
+            ], $empresa);
+
+            if ($comanda->tipo === TipoComanda::DELIVERY && filled($pago['turno_id'] ?? null)) {
+                app(DeliveryService::class)->asignar($empresa, $venta, [
+                    'turno_id' => $pago['turno_id'],
+                    'direccion' => $comanda->direccion,
+                    'telefono' => $comanda->telefono,
+                    'cliente_nombre' => $comanda->cliente_nombre,
+                    'cobra_motorista' => (bool) ($pago['cobra_motorista'] ?? false),
+                ]);
+            }
+
+            $comanda->update([
+                'estado' => EstadoComanda::COBRADA, 'venta_id' => $venta->id, 'total' => $venta->total,
+                'cerrada_en' => now(), 'cerrada_por' => $cajero->id,
+            ]);
+
+            return ['venta' => $venta, 'envio' => $envio];
+        });
+    }
+
+    /** Cierra la cuenta sin venta. Si ya había salido algo a cocina exige el permiso de anular. */
+    public function cancelar(Empresa $empresa, int $comandaId, User $usuario, string $motivo): void
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para cancelar cuentas.');
+
+        DB::transaction(function () use ($empresa, $comandaId, $usuario, $motivo) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+
+            if ($comanda->detalles()->where('envio', '>', 0)->exists()) {
+                $this->exigir($usuario, 'comandas.anular', 'Ya se envió comida a cocina: solo un supervisor puede cancelar esta cuenta.');
+                $motivo = $this->motivo($motivo);
+            }
+
+            $comanda->update([
+                'estado' => EstadoComanda::CANCELADA, 'cerrada_en' => now(), 'cerrada_por' => $usuario->id,
+                'motivo_cancelacion' => mb_substr(trim($motivo), 0, 255) ?: null,
+            ]);
+        });
+    }
+
+    // ---------------------------------------------------------------- Internos
+
+    /** @param array<string, mixed> $datos */
+    private function crear(Empresa $empresa, User $mesero, array $datos): Comanda
+    {
+        // Serializa la numeración por empresa.
+        Empresa::whereKey($empresa->id)->lockForUpdate()->first();
+
+        return Comanda::create([
+            'empresa_id' => $empresa->id,
+            'numero' => (int) Comanda::where('empresa_id', $empresa->id)->max('numero') + 1,
+            'mesero_id' => $mesero->id,
+            ...$datos,
+        ]);
+    }
+
+    private function bloquear(Empresa $empresa, int $comandaId): Comanda
+    {
+        $comanda = Comanda::where('empresa_id', $empresa->id)->lockForUpdate()->find($comandaId);
+
+        if ($comanda === null) {
+            throw new RuntimeException('Esa cuenta no existe.');
+        }
+
+        if (! in_array($comanda->estado, EstadoComanda::vivas(), true)) {
+            throw new RuntimeException("La cuenta {$comanda->etiquetaNumero()} ya está ".mb_strtolower($comanda->estado->etiqueta()).'.');
+        }
+
+        return $comanda->setRelation('empresa', $empresa);
+    }
+
+    private function lineaSinEnviar(Comanda $comanda, int $detalleId): ComandaDetalle
+    {
+        return $comanda->detalles()->whereNull('envio')->whereNull('anulado_en')->find($detalleId)
+            ?? throw new RuntimeException('Esa línea ya se envió a cocina: para quitarla hay que anularla.');
+    }
+
+    private function enviarPendientes(Comanda $comanda): ?int
+    {
+        $pendientes = $comanda->detalles()->whereNull('envio')->whereNull('anulado_en');
+
+        if ((clone $pendientes)->doesntExist()) {
+            return null;
+        }
+
+        $envio = $comanda->ultimo_envio + 1;
+        $pendientes->reorder()->update(['envio' => $envio, 'enviado_en' => now()]);
+        $comanda->update(['ultimo_envio' => $envio]);
+
+        return $envio;
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function lineasParaVenta(Comanda $comanda): array
+    {
+        return $comanda->detalles()->whereNull('anulado_en')->get()->map(fn (ComandaDetalle $d) => [
+            'producto_id' => $d->producto_id,
+            'presentacion_id' => $d->presentacion_id,
+            'cantidad' => (float) $d->cantidad,
+            'precio_unitario' => (string) $d->precio_unitario,
+        ])->all();
+    }
+
+    /** Total con ITBIS según la empresa: el mismo que se cobrará. */
+    private function recalcular(Comanda $comanda): void
+    {
+        $lineas = $this->lineasParaVenta($comanda);
+        $comanda->total = $lineas === [] ? '0.00' : $this->ventas->previsualizar(['lineas' => $lineas], $comanda->empresa)['total'];
+        $comanda->save();
+    }
+
+    /** @return array<string, mixed> */
+    private function desglose(array $pago, string $total): array
+    {
+        $forma = FormaPago::tryFrom((string) ($pago['forma_pago'] ?? '')) ?? throw new RuntimeException('Elige la forma de pago.');
+        $efectivo = $this->monto($pago['efectivo'] ?? null);
+        $tarjeta = $this->monto($pago['tarjeta'] ?? null);
+
+        if ($forma === FormaPago::TARJETA) {
+            return ['forma_pago' => $forma, 'monto_tarjeta' => $total];
+        }
+
+        if ($forma === FormaPago::TRANSFERENCIA) {
+            return ['forma_pago' => $forma, 'monto_transferencia' => $total];
+        }
+
+        if ($forma === FormaPago::EFECTIVO) {
+            $tarjeta = '0.00';
+        } elseif (bccomp($tarjeta, $total, 2) > 0) {
+            throw new RuntimeException('El monto en tarjeta no puede pasar del total.');
+        }
+
+        $vuelto = bcsub(bcadd($efectivo, $tarjeta, 2), $total, 2);
+
+        if (bccomp($vuelto, '0', 2) < 0) {
+            throw new RuntimeException('Lo recibido no cubre el total de RD$ '.number_format((float) $total, 2).'.');
+        }
+
+        return [
+            'forma_pago' => $forma,
+            'monto_efectivo' => $efectivo,
+            'monto_tarjeta' => $forma === FormaPago::MIXTO ? $tarjeta : null,
+            'vuelto' => bccomp($vuelto, '0', 2) > 0 ? $vuelto : null,
+        ];
+    }
+
+    private function monto(mixed $valor): string
+    {
+        if (blank($valor)) {
+            return '0.00';
+        }
+
+        if (! is_numeric($valor) || (float) $valor < 0 || (float) $valor > 99999999) {
+            throw new RuntimeException('El monto recibido no es válido.');
+        }
+
+        return number_format((float) $valor, 2, '.', '');
+    }
+
+    /**
+     * Se revisa al PEDIR, contando lo que ya está en otras cuentas abiertas: que falte un producto al
+     * cobrar, cuando ya se sirvió, no tiene arreglo.
+     */
+    private function exigirExistencia(Empresa $empresa, User $usuario, Producto $producto, string $cantidad): void
+    {
+        if (! $producto->controla_stock || $empresa->config()->permite_stock_negativo) {
+            return;
+        }
+
+        $caja = app(ArqueoCajaService::class)->arqueoAbiertoDe($usuario->id, $empresa)?->caja;
+        $localidad = $this->localidades->localidadDeVenta($this->localidades->sucursalDe($empresa, $usuario, $caja));
+        $hay = (string) (StockLocalidad::where('empresa_id', $empresa->id)->where('localidad_id', $localidad->id)
+            ->where('producto_id', $producto->id)->value('cantidad') ?? 0);
+
+        $pedido = (string) (ComandaDetalle::query()
+            ->join('comandas as c', 'c.id', '=', 'comanda_detalles.comanda_id')
+            ->leftJoin('producto_presentaciones as pp', 'pp.id', '=', 'comanda_detalles.presentacion_id')
+            ->where('c.empresa_id', $empresa->id)
+            ->whereIn('c.estado', array_map(fn (EstadoComanda $e) => $e->value, EstadoComanda::vivas()))
+            ->where('comanda_detalles.producto_id', $producto->id)
+            ->whereNull('comanda_detalles.anulado_en')
+            ->sum(DB::raw('comanda_detalles.cantidad * COALESCE(pp.factor, 1)')) ?: 0);
+
+        if (bccomp(bcadd($pedido, $cantidad, 3), $hay, 3) > 0) {
+            throw new RuntimeException("No queda suficiente «{$producto->nombre}» en existencia.");
+        }
+    }
+
+    private function motivo(string $motivo): string
+    {
+        $motivo = trim($motivo);
+
+        if (mb_strlen($motivo) < 3) {
+            throw new RuntimeException('Escribe el motivo.');
+        }
+
+        return mb_substr($motivo, 0, 255);
+    }
+
+    private function exigir(User $usuario, string $permiso, string $mensaje): void
+    {
+        if (! $usuario->can($permiso)) {
+            throw new RuntimeException($mensaje);
+        }
+    }
+}

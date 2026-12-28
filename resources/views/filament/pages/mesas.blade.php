@@ -12,7 +12,7 @@
   $administra = $this->puede('mesas.administrar');
   $enMenu = $agregando && $comanda;
   $clase = fn ($c) => $c === null ? 'libre' : ($c->estado === EstadoComanda::POR_COBRAR ? 'cobrar' : 'ocupada');
-  $tiempo = function ($c) { $m = (int) $c->created_at->diffInMinutes(now()); return $m < 60 ? $m.' min' : intdiv($m, 60).' h '.($m % 60).' min'; };
+  $tiempo = function ($c) { $m = (int) $c->created_at->diffInMinutes(now()); return $m < 60 ? $m.' min' : intdiv($m, 60).' h '.($m % 60); };
   $dinero = fn ($v) => 'RD$ '.number_format((float) $v, 2);
   $caja = fn ($p) => '--x:'.(int) $p['x'].';--y:'.(int) $p['y'].';--w:'.(int) $p['ancho'].';--h:'.(int) $p['alto'].';--r:'.(int) $p['giro'].'deg';
   $marca = $this->nombreNegocio();
@@ -325,7 +325,7 @@
         @if ($enOrdenes)
           @if ($toma){{ $this->nuevaOrdenAction }}@endif
         @else
-          @php $porEstado = $mesas->countBy(fn ($m) => $clase($m->comandaViva)); @endphp
+          @php $porEstado = $mesas->countBy(fn ($m) => $clase($m->cuenta())); @endphp
           <div class="ms-conteo">
             <span><i></i>Libres <b>{{ $porEstado['libre'] ?? 0 }}</b></span><span><i class="o"></i>Ocupadas <b>{{ $porEstado['ocupada'] ?? 0 }}</b></span><span><i class="c"></i>Por cobrar <b>{{ $porEstado['cobrar'] ?? 0 }}</b></span>
           </div>
@@ -368,11 +368,11 @@
               <div class="ms-pieza ms-elem ms-{{ $e['tipo'] === 'barra' ? 'barra-e' : $e['tipo'] }}" wire:key="e-{{ $area->id }}-{{ $i }}" style="{{ $caja($e) }}">{{ $e['texto'] }}</div>
             @endforeach
             @foreach ($mesas as $m)
-              @php $c = $m->comandaViva; $nombreEstado = $c === null ? 'libre' : mb_strtolower($c->estado->etiqueta()).', '.$dinero($c->total); @endphp
+              @php $c = $m->cuenta(); $unidaA = $c && $c->mesa_id !== $m->id ? $c->mesa?->nombre : null; $nombreEstado = $c === null ? 'libre' : ($unidaA ? "unida a la mesa {$unidaA}, " : '').mb_strtolower($c->estado->etiqueta()).', '.$dinero($c->total); @endphp
               <button type="button" wire:key="m-{{ $m->id }}" wire:click="tocarMesa({{ $m->id }})" aria-label="Mesa {{ $m->nombre }}, {{ $nombreEstado }}" style="{{ $caja($m) }}"
                 class="ms-pieza ms-mesa ms-{{ $clase($c) }} {{ $m->forma === 'redonda' ? 'ms-redonda' : '' }} {{ ($c && $comandaId === $c->id) || $mesaId === $m->id ? 'ms-sel' : '' }}">
                 @foreach ($m->sillas() as $s)<i class="ms-silla ms-{{ $s['lado'] === 'der' ? 'der-s' : $s['lado'] }}" style="--p:{{ round($s['pos'], 2) }}{{ $s['lado'] === 'giro' ? 'deg' : '%' }}"></i>@endforeach
-                <span class="ms-tapa"><span><b>{{ $m->nombre }}</b>@if ($c)<small>{{ number_format((float) $c->total, 0) }}</small><small>{{ $c->estado === EstadoComanda::POR_COBRAR ? 'Cuenta' : $tiempo($c) }}</small>@endif</span></span>
+                <span class="ms-tapa"><span><b>{{ $m->nombre }}</b>@if ($unidaA)<small>con la {{ $unidaA }}</small>@elseif ($c)<small>{{ number_format((float) $c->total, 0) }}</small><small>{{ $c->estado === EstadoComanda::POR_COBRAR ? 'Cuenta' : $tiempo($c) }}</small>@endif</span></span>
               </button>
             @endforeach
           </div>

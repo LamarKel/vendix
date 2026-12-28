@@ -55,9 +55,11 @@ class ComandaService
                 throw new RuntimeException('Esa mesa no existe o está inactiva.');
             }
 
-            if ($mesa->comandaViva()->exists()) {
+            if ($mesa->cuenta() !== null) {
                 throw new RuntimeException("La mesa {$mesa->nombre} ya está ocupada.");
             }
+
+            $mesa->update(['unida_comanda_id' => null]);
 
             return $this->crear($empresa, $mesero, [
                 'tipo' => TipoComanda::MESA,
@@ -277,14 +279,111 @@ class ComandaService
 
             $mesa = Mesa::where('empresa_id', $empresa->id)->where('activa', true)->lockForUpdate()->find($mesaId);
 
-            if ($mesa === null || $mesa->comandaViva()->exists()) {
+            if ($mesa === null || $mesa->cuenta() !== null) {
                 throw new RuntimeException('Esa mesa no está libre.');
             }
 
+            // El grupo se fue a otra mesa: las que tenía unidas quedan libres.
+            Mesa::where('unida_comanda_id', $comanda->id)->update(['unida_comanda_id' => null]);
+            $mesa->update(['unida_comanda_id' => null]);
             $comanda->update(['mesa_id' => $mesa->id]);
 
             return $comanda->setRelation('mesa', $mesa);
         });
+    }
+
+    /**
+     * Une otras mesas a esta cuenta. Una mesa libre solo se ocupa; si tenía cuenta, sus artículos pasan
+     * a esta y la otra queda cancelada con el motivo. Todo o nada.
+     *
+     * @param  array<int, mixed>  $mesaIds
+     */
+    public function unir(Empresa $empresa, int $comandaId, User $usuario, array $mesaIds): Comanda
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para unir mesas.');
+        $mesaIds = collect($mesaIds)->map(fn ($id) => (int) $id)->unique()->sort()->values();
+
+        if ($mesaIds->isEmpty()) {
+            throw new RuntimeException('Elige la mesa que quieres unir.');
+        }
+
+        return DB::transaction(function () use ($empresa, $comandaId, $usuario, $mesaIds) {
+            $mesas = fn () => Mesa::where('empresa_id', $empresa->id)->where('activa', true)->whereIn('id', $mesaIds)->orderBy('id');
+
+            // Primero las cuentas, siempre en el mismo orden: dos meseros uniéndose mesas entre sí no se traban.
+            $cuentas = $mesas()->get()->map(fn (Mesa $m) => $m->cuenta()?->id)->push($comandaId)->filter()->unique()->sort()->values();
+            Comanda::where('empresa_id', $empresa->id)->whereIn('id', $cuentas)->orderBy('id')->lockForUpdate()->pluck('id');
+
+            $comanda = $this->bloquear($empresa, $comandaId);
+
+            if ($comanda->tipo !== TipoComanda::MESA) {
+                throw new RuntimeException('Solo se unen las cuentas de una mesa.');
+            }
+
+            $elegidas = $mesas()->lockForUpdate()->get();
+
+            if ($elegidas->count() !== $mesaIds->count()) {
+                throw new RuntimeException('Una de esas mesas no existe o está inactiva.');
+            }
+
+            foreach ($elegidas as $mesa) {
+                $otra = $mesa->fresh()->cuenta();
+
+                if ($otra?->id === $comanda->id) {
+                    // Ya es de esta cuenta (o entró con otra de las elegidas que estaba unida a ella).
+                    continue;
+                }
+
+                if ($otra !== null) {
+                    if (! $cuentas->contains($otra->id)) {
+                        throw new RuntimeException("La mesa {$mesa->nombre} acaba de cambiar. Inténtalo otra vez.");
+                    }
+
+                    $this->absorber($comanda, $otra, $usuario);
+                }
+
+                $mesa->update(['unida_comanda_id' => $comanda->id]);
+            }
+
+            $this->recalcular($comanda);
+
+            return $comanda->unsetRelation('mesasUnidas');
+        });
+    }
+
+    /** Suelta una mesa unida que ya no se usa; lo pedido se queda en la cuenta. */
+    public function separar(Empresa $empresa, int $comandaId, User $usuario, int $mesaId): Mesa
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para separar mesas.');
+
+        return DB::transaction(function () use ($empresa, $comandaId, $mesaId) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+            $mesa = $comanda->mesasUnidas()->lockForUpdate()->find($mesaId)
+                ?? throw new RuntimeException('Esa mesa no está unida a esta cuenta.');
+            $mesa->update(['unida_comanda_id' => null]);
+
+            return $mesa;
+        });
+    }
+
+    /** Pasa a $comanda todo lo de $otra (artículos, mesas y personas) y cierra $otra sin venta. */
+    private function absorber(Comanda $comanda, Comanda $otra, User $usuario): void
+    {
+        // Los envíos a cocina se numeran detrás de los de esta cuenta, para que no se mezclen al reimprimir.
+        $otra->detalles()->reorder()->where('envio', '>', 0)->increment('envio', $comanda->ultimo_envio);
+        $otra->detalles()->reorder()->update(['comanda_id' => $comanda->id]);
+        Mesa::where('unida_comanda_id', $otra->id)->orWhere('id', $otra->mesa_id)->update(['unida_comanda_id' => $comanda->id]);
+
+        $comanda->update([
+            'ultimo_envio' => $comanda->ultimo_envio + $otra->ultimo_envio,
+            'comensales' => min(999, $comanda->comensales + $otra->comensales),
+            // La cuenta impresa ya no vale: hay que imprimirla de nuevo.
+            'estado' => EstadoComanda::ABIERTA,
+        ]);
+        $otra->update([
+            'estado' => EstadoComanda::CANCELADA, 'total' => 0, 'ultimo_envio' => 0, 'cerrada_en' => now(), 'cerrada_por' => $usuario->id,
+            'motivo_cancelacion' => "Unida a {$comanda->etiquetaNumero()}",
+        ]);
     }
 
     /**

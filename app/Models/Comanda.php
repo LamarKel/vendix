@@ -42,6 +42,12 @@ class Comanda extends Model
         return $this->belongsTo(Mesa::class);
     }
 
+    /** Otras mesas que ocupa esta cuenta. */
+    public function mesasUnidas(): HasMany
+    {
+        return $this->hasMany(Mesa::class, 'unida_comanda_id')->orderBy('id');
+    }
+
     public function mesero(): BelongsTo
     {
         return $this->belongsTo(User::class, 'mesero_id');
@@ -67,11 +73,11 @@ class Comanda extends Model
         return 'C-'.str_pad((string) $this->numero, 4, '0', STR_PAD_LEFT);
     }
 
-    /** "Mesa 4", "Para llevar: Ana"... lo que identifica la cuenta en pantalla y en papel. */
+    /** "Mesa 4", "Mesa 4 + 5", "Para llevar: Ana"... lo que identifica la cuenta en pantalla y en papel. */
     public function titulo(): string
     {
         if ($this->tipo === TipoComanda::MESA) {
-            return 'Mesa '.$this->mesa?->nombre;
+            return 'Mesa '.implode(' + ', [$this->mesa?->nombre, ...$this->mesasUnidas->pluck('nombre')]);
         }
 
         return $this->tipo->etiqueta().($this->cliente_nombre ? ': '.$this->cliente_nombre : '');

@@ -251,6 +251,10 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
   `PlanoService::guardar()` valida todo lo que manda el navegador; una mesa quitada se borra, o se
   desactiva si tiene historial, y no se puede quitar con la cuenta abierta. El reparto de sillas está
   en `Mesa::sillas()` y repetido en el editor (JavaScript de `mesas.blade.php`): cambiar los dos.
+- Unir mesas: `mesas.unida_comanda_id` = la cuenta de otra mesa que también ocupa esta. Para saber si está libre usar
+  siempre `Mesa::cuenta()` / `Mesa::libres()`, no `comandaViva`. `ComandaService::unir()` ocupa las libres y absorbe las
+  cuentas abiertas (la otra queda CANCELADA, "Unida a C-..."); `separar()` suelta la mesa, no lo pedido. Al cerrar la
+  cuenta no se limpia el campo: solo cuenta si esa comanda sigue viva.
 - Cocina: cada `enviar()` numera un envío (`comanda_detalles.envio`) y se imprime solo lo nuevo. Lo
   enviado no se borra: `anularLinea()` exige `comandas.anular` y motivo, guarda quién y sale un aviso.
   Envío 0 = línea que no va a cocina (cargo `ENVIO` del delivery).

@@ -144,8 +144,8 @@ class Mesas extends Page
             ->where('empresa_id', $this->empresa()->id)
             ->where('area_restaurante_id', (int) $this->zona)
             // Una mesa desactivada con la cuenta abierta sigue saliendo hasta que se cobre.
-            ->where(fn (Builder $q) => $q->where('activa', true)->orWhereHas('comandaViva'))
-            ->with('comandaViva')
+            ->where(fn (Builder $q) => $q->where('activa', true)->orWhereHas('comandaViva')->orWhereHas('comandaUnida'))
+            ->with(['comandaViva', 'comandaUnida.mesa:id,nombre'])
             ->orderBy('id')
             ->get();
     }
@@ -170,15 +170,14 @@ class Mesas extends Page
         return Comanda::query()
             ->where('empresa_id', $this->empresa()->id)
             ->vivas()
-            ->with(['mesa.area', 'mesero:id,name', 'detalles'])
+            ->with(['mesa.area', 'mesasUnidas', 'mesero:id,name', 'detalles'])
             ->find($this->comandaId);
     }
 
     public function mesaLibre(): ?Mesa
     {
         return $this->mesaId === null ? null : Mesa::query()
-            ->where('empresa_id', $this->empresa()->id)->where('activa', true)
-            ->whereDoesntHave('comandaViva')
+            ->where('empresa_id', $this->empresa()->id)->libres()
             ->find($this->mesaId);
     }
 
@@ -248,9 +247,9 @@ class Mesas extends Page
 
     public function tocarMesa(int $mesaId): void
     {
-        $mesa = Mesa::where('empresa_id', $this->empresa()->id)->with('comandaViva')->find($mesaId);
+        $mesa = Mesa::where('empresa_id', $this->empresa()->id)->with(['comandaViva', 'comandaUnida'])->find($mesaId);
         $this->soltar();
-        $this->comandaId = $mesa?->comandaViva?->id;
+        $this->comandaId = $mesa?->cuenta()?->id;
         $this->mesaId = $this->comandaId === null ? $mesa?->id : null;
     }
 
@@ -475,14 +474,61 @@ class Mesas extends Page
             ->schema([
                 Select::make('mesa_id')->label('Mesa libre')->required()->searchable()
                     ->options(fn (): array => Mesa::query()
-                        ->where('empresa_id', $this->empresa()->id)->where('activa', true)
-                        ->whereDoesntHave('comandaViva')->with('area')->orderBy('area_restaurante_id')->orderBy('id')->get()
+                        ->where('empresa_id', $this->empresa()->id)->libres()->with('area')->orderBy('area_restaurante_id')->orderBy('id')->get()
                         ->mapWithKeys(fn (Mesa $m) => [$m->id => "{$m->area->nombre} · Mesa {$m->nombre}"])->all()),
             ])
             ->action(function (array $data): void {
                 $comanda = $this->intentar(fn (ComandaService $s) => $s->mover($this->empresa(), (int) $this->comandaId, auth()->user(), (int) $data['mesa_id']), detener: true);
                 $this->zona = (string) $comanda->mesa->area_restaurante_id;
                 Notification::make()->title("Cuenta movida a la mesa {$comanda->mesa->nombre}")->success()->send();
+            });
+    }
+
+    public function unirAction(): Action
+    {
+        return Action::make('unir')
+            ->label('Unir mesa')
+            ->link()->color('gray')
+            ->modalHeading(fn (): string => 'Unir a '.$this->comanda()?->titulo())
+            ->modalDescription('Todo queda en una sola cuenta. Si la otra mesa ya tenía cuenta, sus artículos pasan a esta y después no se pueden separar.')
+            ->modalWidth(Width::Medium)
+            ->modalSubmitActionLabel('Unir')
+            ->schema([
+                Select::make('mesas')->label('Mesas')->multiple()->required()->searchable()->native(false)
+                    ->options(function (): array {
+                        $mesas = Mesa::query()->where('empresa_id', $this->empresa()->id)->where('activa', true)
+                            ->with(['area', 'comandaViva', 'comandaUnida'])->orderBy('area_restaurante_id')->orderBy('id')->get()
+                            ->reject(fn (Mesa $m) => $m->cuenta()?->id === $this->comandaId);
+                        $nombre = fn (Mesa $m): string => "{$m->area->nombre} · Mesa {$m->nombre}";
+
+                        return array_filter([
+                            'Libres' => $mesas->filter(fn (Mesa $m) => $m->cuenta() === null)->mapWithKeys(fn (Mesa $m) => [$m->id => $nombre($m)])->all(),
+                            'Con cuenta abierta' => $mesas->filter(fn (Mesa $m) => $m->cuenta() !== null)
+                                ->mapWithKeys(fn (Mesa $m) => [$m->id => $nombre($m).' (RD$ '.number_format((float) $m->cuenta()->total, 2).')'])->all(),
+                        ]);
+                    }),
+            ])
+            ->action(function (array $data): void {
+                $comanda = $this->intentar(fn (ComandaService $s) => $s->unir($this->empresa(), (int) $this->comandaId, auth()->user(), $data['mesas']), detener: true);
+                Notification::make()->title("{$comanda->titulo()}: una sola cuenta")->success()->send();
+            });
+    }
+
+    public function separarAction(): Action
+    {
+        return Action::make('separar')
+            ->label('Separar mesa')
+            ->link()->color('gray')
+            ->modalDescription('La mesa queda libre. Lo pedido se queda en esta cuenta.')
+            ->modalWidth(Width::Small)
+            ->modalSubmitActionLabel('Separar')
+            ->schema([
+                Select::make('mesa_id')->label('Mesa')->required()->native(false)
+                    ->options(fn (): array => $this->comanda()?->mesasUnidas->mapWithKeys(fn (Mesa $m) => [$m->id => "Mesa {$m->nombre}"])->all() ?? []),
+            ])
+            ->action(function (array $data): void {
+                $mesa = $this->intentar(fn (ComandaService $s) => $s->separar($this->empresa(), (int) $this->comandaId, auth()->user(), (int) $data['mesa_id']), detener: true);
+                Notification::make()->title("Mesa {$mesa->nombre} libre")->success()->send();
             });
     }
 

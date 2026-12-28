@@ -95,7 +95,7 @@ class PlanoService
             }
 
             foreach ($actuales->except($quedan) as $mesa) {
-                if ($mesa->comandaViva()->exists()) {
+                if ($mesa->cuenta() !== null) {
                     throw new RuntimeException("La mesa {$mesa->nombre} tiene la cuenta abierta: cóbrala antes de quitarla.");
                 }
 

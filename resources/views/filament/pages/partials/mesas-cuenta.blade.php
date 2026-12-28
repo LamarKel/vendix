@@ -70,6 +70,8 @@
           <div class="ms-enlaces">
             @if ($vivas->isNotEmpty() && $nuevas->isEmpty())<button type="button" class="ms-enlace" wire:click="imprimirCuenta">Imprimir cuenta</button>@endif
             @if ($comanda->ultimo_envio > 0)<button type="button" class="ms-enlace" wire:click="reimprimir">Reimprimir comanda</button>@endif
+            @if ($comanda->tipo === \App\Enums\TipoComanda::MESA)<button type="button" class="ms-enlace" wire:click="mountAction('unir')">Unir mesa</button>@endif
+            @if ($comanda->mesasUnidas->isNotEmpty())<button type="button" class="ms-enlace" wire:click="mountAction('separar')">Separar mesa</button>@endif
             @if ($comanda->tipo === \App\Enums\TipoComanda::MESA)<button type="button" class="ms-enlace" wire:click="mountAction('mover')">Mover de mesa</button>@endif
             @if ($enviadas->whereNull('anulado_en')->isNotEmpty() && $this->puede('comandas.anular'))<button type="button" class="ms-enlace" x-on:click="anulando = ! anulando" x-text="anulando ? 'Terminar de anular' : 'Anular artículo'">Anular artículo</button>@endif
             @if ($comanda->ultimo_envio === 0 || $this->puede('comandas.anular'))<button type="button" class="ms-enlace" wire:click="mountAction('cancelar')">Cancelar cuenta</button>@endif

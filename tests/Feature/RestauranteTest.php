@@ -284,6 +284,93 @@ class RestauranteTest extends TestCase
         $this->assertNotNull($this->servicio->abrirMesa($this->empresa, $this->mesa->id, $this->mesero));
     }
 
+    public function test_unir_una_mesa_libre_la_ocupa_con_la_misma_cuenta(): void
+    {
+        $dos = $this->crearMesa($this->mesa->area, '2');
+        $tres = $this->crearMesa($this->mesa->area, '3');
+        $comanda = $this->abrirConPlatos();
+        $this->servicio->unir($this->empresa, $comanda->id, $this->mesero, [$dos->id, $tres->id]);
+
+        $this->assertSame('Mesa 1 + 2 + 3', $comanda->fresh()->titulo());
+        $this->assertSame($comanda->id, $dos->fresh()->cuenta()->id);
+        $this->servicio->enviar($this->empresa, $comanda->id, $this->mesero);
+        $this->assertSame('Mesa 1 + 2 + 3', DocumentoComanda::cocina($comanda->fresh(), 1)->titulo);
+
+        foreach ([fn () => $this->servicio->abrirMesa($this->empresa, $dos->id, $this->mesero), fn () => $this->servicio->mover($this->empresa, $comanda->id, $this->mesero, $tres->id)] as $malo) {
+            try {
+                $malo();
+                $this->fail('Usó una mesa unida como si estuviera libre.');
+            } catch (RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->servicio->separar($this->empresa, $comanda->id, $this->mesero, $tres->id);
+        $this->assertNull($tres->fresh()->cuenta());
+
+        $this->abrirCaja();
+        $this->servicio->cobrar($this->empresa, $comanda->id, $this->admin, $this->pago());
+        $this->assertNull($dos->fresh()->cuenta(), 'Al cobrar se liberan todas.');
+        $nueva = $this->servicio->abrirMesa($this->empresa, $dos->id, $this->mesero);
+        $this->assertSame('Mesa 2', $nueva->titulo());
+        $this->assertSame('Mesa 1', $comanda->fresh()->titulo());
+    }
+
+    public function test_unir_dos_cuentas_junta_lo_pedido_y_se_cobra_una_vez(): void
+    {
+        $dos = $this->crearMesa($this->mesa->area, '2');
+        $tres = $this->crearMesa($this->mesa->area, '3');
+        $papas = $this->crearProducto('PAP', 'Papas', 50);
+        $uno = $this->abrirConPlatos();
+        $this->servicio->enviar($this->empresa, $uno->id, $this->mesero);
+        $otra = $this->servicio->abrirMesa($this->empresa, $dos->id, $this->mesero, 3);
+        $this->servicio->agregar($this->empresa, $otra->id, $this->mesero, $papas->id);
+        $this->servicio->enviar($this->empresa, $otra->id, $this->mesero);
+        $this->servicio->pedirCuenta($this->empresa, $otra->id, $this->mesero);
+        $this->servicio->unir($this->empresa, $otra->id, $this->mesero, [$tres->id]);
+
+        $this->servicio->unir($this->empresa, $uno->id, $this->mesero, [$dos->id]);
+        $uno = $uno->fresh();
+        $this->assertSame(['Mesa 1 + 2 + 3', '177.00', 5, 2], [$uno->titulo(), $uno->total, $uno->comensales, $uno->ultimo_envio]);
+        $this->assertSame(['Papas'], array_column(DocumentoComanda::cocina($uno, 2)->lineas, 'descripcion'), 'Cada envío conserva lo suyo.');
+        $this->assertSame([EstadoComanda::CANCELADA, "Unida a {$uno->etiquetaNumero()}"], [$otra->fresh()->estado, $otra->fresh()->motivo_cancelacion]);
+
+        $this->abrirCaja();
+        $this->assertSame('177.00', (string) $this->servicio->cobrar($this->empresa, $uno->id, $this->admin, $this->pago())['venta']->total);
+        $this->assertSame(1, Venta::count());
+        $this->assertSame(3, Mesa::libres()->count());
+    }
+
+    public function test_unir_no_acepta_mesas_ajenas_ni_ordenes_sin_mesa(): void
+    {
+        $dos = $this->crearMesa($this->mesa->area, '2');
+        $ajena = Empresa::factory()->create();
+        $mesaAjena = $this->crearMesa(AreaRestaurante::create(['empresa_id' => $ajena->id, 'nombre' => 'X']), '9');
+        $comanda = $this->abrirConPlatos();
+        $llevar = $this->servicio->abrirOrden($this->empresa, TipoComanda::LLEVAR, $this->mesero, ['cliente_nombre' => 'Ana']);
+
+        foreach ([[$comanda, [$dos->id, $mesaAjena->id]], [$comanda, []], [$llevar, [$dos->id]]] as [$c, $ids]) {
+            try {
+                $this->servicio->unir($this->empresa, $c->id, $this->mesero, $ids);
+                $this->fail('Unió lo que no debía.');
+            } catch (RuntimeException) {
+                $this->assertNull($dos->fresh()->cuenta(), 'O se unen todas o ninguna.');
+            }
+        }
+    }
+
+    public function test_unir_y_separar_desde_la_pantalla(): void
+    {
+        $dos = $this->crearMesa($this->mesa->area, '2');
+        $this->abrirConPlatos();
+        $pantalla = Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)
+            ->callAction('unir', ['mesas' => [$dos->id]])->assertHasNoActionErrors()
+            ->call('cerrarCuenta')->assertSee('con la 1')
+            ->call('tocarMesa', $dos->id)->assertSee('Mesa 1 + 2');
+        $pantalla->callAction('separar', ['mesa_id' => $dos->id])->assertHasNoActionErrors();
+        $this->assertNull($dos->fresh()->cuenta());
+    }
+
     public function test_pedir_la_cuenta_y_luego_pedir_mas(): void
     {
         $comanda = $this->abrirConPlatos();

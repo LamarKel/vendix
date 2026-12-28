@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\EstadoComanda;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -20,7 +21,7 @@ class Mesa extends Model
 
     protected $fillable = [
         'empresa_id', 'area_restaurante_id', 'nombre', 'capacidad',
-        'forma', 'x', 'y', 'ancho', 'alto', 'giro', 'activa',
+        'forma', 'x', 'y', 'ancho', 'alto', 'giro', 'activa', 'unida_comanda_id',
     ];
 
     protected $casts = [
@@ -48,6 +49,23 @@ class Mesa extends Model
     public function comandaViva(): HasOne
     {
         return $this->hasOne(Comanda::class)->whereIn('estado', EstadoComanda::vivas());
+    }
+
+    /** Cuenta de otra mesa a la que esta quedó unida. Al cerrarse esa cuenta, deja de contar sola. */
+    public function comandaUnida(): BelongsTo
+    {
+        return $this->belongsTo(Comanda::class, 'unida_comanda_id')->whereIn('estado', EstadoComanda::vivas());
+    }
+
+    /** La cuenta que ocupa la mesa, propia o por estar unida a otra; null si está libre. */
+    public function cuenta(): ?Comanda
+    {
+        return $this->comandaViva ?? $this->comandaUnida;
+    }
+
+    public function scopeLibres(Builder $query): Builder
+    {
+        return $query->where('activa', true)->whereDoesntHave('comandaViva')->whereDoesntHave('comandaUnida');
     }
 
     /**

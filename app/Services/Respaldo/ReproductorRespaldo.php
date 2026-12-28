@@ -86,7 +86,7 @@ class ReproductorRespaldo
             ?? $this->arqueos->abrir((string) $p['fondo_inicial'], $userId, $empresa, $caja);
 
         if (filled($p['abierto_en'] ?? null) && $arqueo->wasRecentlyCreated) {
-            $arqueo->forceFill(['abierto_en' => CarbonImmutable::parse($p['abierto_en'])])->save();
+            $arqueo->forceFill(['abierto_en' => CarbonImmutable::parse($p['abierto_en'])->setTimezone(config('app.timezone'))])->save();
         }
 
         DB::table('respaldo_ids')->insert([
@@ -123,7 +123,7 @@ class ReproductorRespaldo
             $datos,
             $empresa,
             filled($p['ncf'] ?? null) ? (string) $p['ncf'] : null,
-            CarbonImmutable::parse((string) ($p['fecha'] ?? now()->toIso8601String())),
+            CarbonImmutable::parse((string) ($p['fecha'] ?? now()->toIso8601String()))->setTimezone(config('app.timezone')),
         );
 
         return $venta->id;

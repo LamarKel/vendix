@@ -220,11 +220,11 @@ class LicenseService
         // - exp (~48h) es el ciclo de revalidación, NO el vencimiento.
         // - license_expires_at es el vencimiento REAL de la licencia.
         $licenseExpiresAt = isset($claims->license_expires_at)
-            ? Carbon::parse($claims->license_expires_at)
-            : ($expiresAt !== null ? Carbon::parse($expiresAt) : null);
+            ? Carbon::parse($claims->license_expires_at)->setTimezone(config('app.timezone'))
+            : ($expiresAt !== null ? Carbon::parse($expiresAt)->setTimezone(config('app.timezone')) : null);
 
         $validUntil = isset($claims->exp)
-            ? Carbon::createFromTimestamp($claims->exp)
+            ? Carbon::createFromTimestamp($claims->exp, config('app.timezone'))
             : null;
 
         $status = ($licenseExpiresAt !== null && $licenseExpiresAt->isFuture()) ? 'valid' : 'expired';

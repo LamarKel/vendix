@@ -520,7 +520,7 @@ class ManageEmpresa extends Page
 
         $info = openssl_x509_parse($certificados['cert']);
         $vence = isset($info['validTo_time_t'])
-            ? Carbon::createFromTimestamp($info['validTo_time_t'])->toDateString()
+            ? Carbon::createFromTimestamp($info['validTo_time_t'], config('app.timezone'))->toDateString()
             : null;
 
         return ['path' => $path, 'vence' => $vence];

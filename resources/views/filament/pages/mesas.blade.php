@@ -49,7 +49,7 @@
 
     /* Plano: 1200 x 700 unidades que se escalan al espacio que haya */
     .ms-lienzo { flex: 1; min-height: 0; min-width: 0; overflow: auto; display: grid; place-items: center; padding: 16px; }
-    .ms-plano { container-type: inline-size; position: relative; aspect-ratio: 1200 / 700; width: min(100%, calc((100dvh - 88px) * 1200 / 700)); min-width: 860px; background: #FAFAF8; border: 1px solid #CBD1D7; }
+    .ms-plano { container-type: inline-size; position: relative; aspect-ratio: 1200 / 700; width: min(100%, calc((100dvh - 88px) * 1200 / 700)); background: #FAFAF8; border: 1px solid #CBD1D7; }
     .ms-pieza { --u: calc(100cqw / 1200); position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); transform: rotate(var(--r)); }
     .ms-mesa { display: block; padding: 0; }
     .ms-tapa { position: absolute; inset: 0; border-radius: calc(8 * var(--u)); background: #fff; border: max(1.5px, calc(1.6 * var(--u))) solid #9AA4AF; display: grid; place-content: center; text-align: center; line-height: 1.2; }
@@ -119,6 +119,8 @@
     .ms-lado h3 { font-weight: 600; margin-bottom: .5rem; } .ms-lado label { display: grid; gap: .25rem; font-size: .84rem; color: var(--gris); }
     .ms-piezas { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; } .ms-piezas .ms-btn { padding: 0 .4rem; }
 
+    /* En el celular el plano se desliza; en tablet cabe entero, acostada o parada. */
+    @media (max-width: 699px) { .ms-plano { min-width: 860px; } }
     @media (max-width: 900px) {
       .ms-barra { gap: .9rem; padding: 0 .75rem; } .ms-conteo, .ms-marca { display: none; }
       .ms-lienzo { place-items: center start; }

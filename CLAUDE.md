@@ -289,6 +289,15 @@ cliente y descuento (autorizado por quien cotizó). Vencida no se carga: "Volver
 bloquea la cotización y queda FACTURADA con su `venta_id` en la misma transacción. Estados
 viejos (borrador/enviada/aprobada) siguen abiertos por compatibilidad.
 
+### Hora
+
+La aplicación y la conexión de PostgreSQL corren en `America/Santo_Domingo` (`config/app.php`,
+`config/database.php`); antes era UTC y lo vendido después de las 8:00 p. m. caía en el día siguiente. Las
+columnas no guardan zona: una fecha externa con zona (PAC, licencia, respaldo) pasa por
+`->setTimezone(config('app.timezone'))` antes de guardarse, y `createFromTimestamp()` lleva la zona como
+segundo parámetro. La migración `fechas_a_hora_dominicana` convirtió lo guardado (no se revierte: hacer
+respaldo antes). Con PC de respaldo, actualizar primero el VPS y enseguida la PC.
+
 ### Origen de cada venta
 
 - `ventas.origen` (`App\Enums\OrigenVenta`): pantalla o flujo que cobró (POS, POS táctil,

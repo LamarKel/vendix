@@ -150,7 +150,7 @@ class EnvioEcfService
             'xml_url' => $respuesta->xmlUrl ?? $venta->xml_url,
             'ambiente' => $respuesta->ambiente ?? $venta->ambiente,
             'ecf_enviado_en' => now(),
-            'ecf_fecha_firma' => $respuesta->fechaFirma ?? $venta->ecf_fecha_firma ?? $this->fechaFirmaDesdeXml($venta, $respuesta),
+            'ecf_fecha_firma' => $this->aHoraLocal($respuesta->fechaFirma) ?? $venta->ecf_fecha_firma ?? $this->fechaFirmaDesdeXml($venta, $respuesta),
             'ecf_respuesta' => $respuesta->responseJson,
         ];
     }
@@ -179,6 +179,12 @@ class EnvioEcfService
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /** El proveedor puede mandar la firma en UTC ("...Z"): Eloquent guardaría esa hora sin convertirla. */
+    private function aHoraLocal(?string $fecha): ?Carbon
+    {
+        return blank($fecha) ? null : Carbon::parse($fecha)->setTimezone(config('app.timezone'));
     }
 
     private function mapearEstado(RespuestaEcf $respuesta): EstadoFiscal

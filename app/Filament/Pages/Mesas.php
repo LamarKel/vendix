@@ -23,6 +23,7 @@ use App\Models\TurnoDelivery;
 use App\Services\ArqueoCajaService;
 use App\Services\ComandaService;
 use App\Services\DeliveryService;
+use App\Services\ExtrasService;
 use App\Services\Impresion\ImpresionComandaService;
 use App\Services\Impresion\ImpresionService;
 use App\Services\PlanoService;
@@ -89,6 +90,9 @@ class Mesas extends Page
     public bool $agregando = false;
 
     public bool $editando = false;
+
+    /** Plato tocado que tiene extras: se elige antes de agregarlo. @var array{producto: int, presentacion: ?int}|null */
+    public ?array $eligiendo = null;
 
     public ?int $categoriaId = null;
 
@@ -184,7 +188,7 @@ class Mesas extends Page
         return Categoria::query()
             ->where('empresa_id', $this->empresa()->id)
             ->where('activo', true)
-            ->whereHas('productos', fn (Builder $q) => $q->where('activo', true))
+            ->whereHas('productos', fn (Builder $q) => $q->vendibles())
             ->orderBy('nombre')
             ->get();
     }
@@ -200,7 +204,7 @@ class Mesas extends Page
 
         return Producto::query()
             ->where('empresa_id', $this->empresa()->id)
-            ->where('activo', true)
+            ->vendibles()
             ->where('tipo_venta', '!=', TipoVenta::PESADO->value)
             ->where('codigo', '!=', DeliveryService::CODIGO_ENVIO)
             ->when($this->categoriaId !== null && $texto === '', fn (Builder $q) => $q->where('categoria_id', $this->categoriaId))
@@ -259,6 +263,7 @@ class Mesas extends Page
     public function verMenu(bool $ver = true): void
     {
         $this->agregando = $ver;
+        $this->eligiendo = null;
         $this->busqueda = '';
         $this->categoriaId = null;
     }
@@ -351,9 +356,45 @@ class Mesas extends Page
         }
     }
 
-    public function agregar(int $productoId, ?int $presentacionId = null): void
+    /** Toque en el menú: si el plato tiene extras se pregunta; si no, se agrega de una vez. */
+    public function tocarPlato(int $productoId, ?int $presentacionId = null): void
     {
-        $this->intentar(fn (ComandaService $s) => $s->agregar($this->empresa(), (int) $this->comandaId, auth()->user(), $productoId, $presentacionId));
+        $this->eligiendo = ['producto' => $productoId, 'presentacion' => $presentacionId];
+
+        if ($this->plato() === null) {
+            $this->agregar($productoId, $presentacionId);
+        }
+    }
+
+    /** @return array{producto_id: int, presentacion_id: ?int, nombre: string, precio: string, grupos: Collection}|null */
+    public function plato(): ?array
+    {
+        $producto = $this->eligiendo === null ? null : Producto::query()
+            ->where('empresa_id', $this->empresa()->id)->vendibles()->find((int) ($this->eligiendo['producto'] ?? 0));
+        $grupos = $producto === null ? collect() : app(ExtrasService::class)->grupos($this->empresa(), $producto);
+
+        if ($grupos->isEmpty()) {
+            return null;
+        }
+
+        $id = $this->eligiendo['presentacion'] ?? null;
+        $tamano = $id === null ? $producto->presentacionBase() : $producto->presentaciones()->where('activa', true)->find((int) $id);
+
+        return [
+            'producto_id' => $producto->id, 'presentacion_id' => $id === null ? null : $tamano?->id,
+            'nombre' => $producto->nombre.($id !== null && $tamano !== null ? " - {$tamano->nombre}" : ''),
+            'precio' => (string) ($tamano?->precio ?? $producto->precio), 'grupos' => $grupos,
+        ];
+    }
+
+    /** @param array<int, mixed> $opciones */
+    public function agregar(int $productoId, ?int $presentacionId = null, array $opciones = [], string $nota = ''): void
+    {
+        $detalle = $this->intentar(fn (ComandaService $s) => $s->agregar($this->empresa(), (int) $this->comandaId, auth()->user(), $productoId, $presentacionId, $opciones, $nota));
+
+        if ($detalle !== null) {
+            $this->eligiendo = null;
+        }
     }
 
     public function sumar(int $detalleId, int $delta): void
@@ -454,9 +495,12 @@ class Mesas extends Page
             ->modalDescription('Queda registrado quién lo anuló y por qué. Sale un aviso en cocina.')
             ->modalWidth(Width::Medium)
             ->modalSubmitActionLabel('Anular')
-            ->schema([TextInput::make('motivo')->label('Motivo')->required()->minLength(3)->maxLength(255)])
+            ->schema([
+                TextInput::make('motivo')->label('Motivo')->required()->minLength(3)->maxLength(255),
+                $this->campoPreparado(),
+            ])
             ->action(function (array $data, array $arguments): void {
-                $detalle = $this->intentar(fn (ComandaService $s) => $s->anularLinea($this->empresa(), (int) $this->comandaId, auth()->user(), (int) ($arguments['linea'] ?? 0), $data['motivo']), detener: true);
+                $detalle = $this->intentar(fn (ComandaService $s) => $s->anularLinea($this->empresa(), (int) $this->comandaId, auth()->user(), (int) ($arguments['linea'] ?? 0), $data['motivo'], (bool) ($data['preparado'] ?? false)), detener: true);
 
                 if ($detalle->envio > 0) {
                     $comanda = $this->comanda();
@@ -464,6 +508,14 @@ class Mesas extends Page
                         route('comandas.imprimir', [$comanda, 'anulacion', 'linea' => $detalle->id]), 'Producto anulado');
                 }
             });
+    }
+
+    private function campoPreparado(): Toggle
+    {
+        return Toggle::make('preparado')
+            ->label('La cocina ya lo preparó')
+            ->helperText('Los ingredientes que se gastaron salen como merma.')
+            ->visible(fn (): bool => $this->empresa()->controlaIngredientes());
     }
 
     public function cancelarAction(): Action
@@ -478,9 +530,11 @@ class Mesas extends Page
             ->schema([
                 TextInput::make('motivo')->label('Motivo')->maxLength(255)
                     ->required(fn (): bool => (bool) $this->comanda()?->detalles->contains(fn ($d) => $d->envio > 0)),
+                $this->campoPreparado()->visible(fn (): bool => $this->empresa()->controlaIngredientes()
+                    && (bool) $this->comanda()?->detalles->contains(fn ($d) => $d->envio > 0 && ! $d->anulado())),
             ])
             ->action(function (array $data): void {
-                $this->intentar(fn (ComandaService $s) => $s->cancelar($this->empresa(), (int) $this->comandaId, auth()->user(), (string) ($data['motivo'] ?? '')), detener: true);
+                $this->intentar(fn (ComandaService $s) => $s->cancelar($this->empresa(), (int) $this->comandaId, auth()->user(), (string) ($data['motivo'] ?? ''), (bool) ($data['preparado'] ?? false)), detener: true);
                 $this->soltar();
                 Notification::make()->title('Cuenta cancelada')->success()->send();
             });

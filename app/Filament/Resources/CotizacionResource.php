@@ -118,7 +118,7 @@ class CotizacionResource extends Resource
                         ->prefixIcon(Heroicon::MagnifyingGlass)
                         ->searchable()
                         ->getSearchResultsUsing(fn (string $search) => Producto::where('empresa_id', $empresaId)
-                            ->where('activo', true)
+                            ->vendibles()
                             ->buscarTexto($search)
                             ->orderBy('nombre')
                             ->limit(15)
@@ -132,7 +132,7 @@ class CotizacionResource extends Resource
                                 return;
                             }
 
-                            $producto = Producto::where('empresa_id', $empresaId)->where('activo', true)->find($state);
+                            $producto = Producto::where('empresa_id', $empresaId)->vendibles()->find($state);
                             $set('buscar_producto', null);
 
                             if (! $producto) {
@@ -170,7 +170,7 @@ class CotizacionResource extends Resource
                             Select::make('producto_id')
                                 ->hiddenLabel()
                                 ->options(fn () => Producto::opcionesSelector(Producto::where('empresa_id', $empresaId)
-                                    ->where('activo', true)))
+                                    ->vendibles()))
                                 ->searchable()
                                 ->required()
                                 ->live()

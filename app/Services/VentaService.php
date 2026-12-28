@@ -28,7 +28,9 @@ use App\Models\Cliente;
 use App\Models\Descuento;
 use App\Models\Empresa;
 use App\Models\EmpresaConfiguracion;
+use App\Models\DetalleVentaConsumo;
 use App\Models\Producto;
+use App\Models\ProductoComponente;
 use App\Models\ProductoPresentacion;
 use App\Models\User;
 use App\Models\Venta;
@@ -96,8 +98,12 @@ class VentaService
      *     cantidad: float,
      *     precio_unitario?: string|float|int|null,
      *     descuento?: string|float|int|null,
+     *     extras?: array<int, array<string, mixed>>,
      *   }>,
      * } $datos
+     *
+     * extras: copia de ExtrasService::resolver(), solo desde un service (nunca del navegador). Su
+     * precio ya viene sumado en precio_unitario.
      *
      * $empresa: quien llama la resuelve explícitamente (Filament::getTenant() en el panel) — este
      * service no asume ningún tenant ambiente, para poder invocarse igual desde una cola o un
@@ -285,9 +291,12 @@ class VentaService
                 'estado_fiscal' => $tipoComprobante?->esElectronico() ? EstadoFiscal::PENDIENTE : EstadoFiscal::NO_APLICA,
             ]);
 
+            // Combos, recetas y extras: qué más sale del inventario y cuánto cuesta cada línea.
+            [$detalles, $consumos] = $this->calcularConsumos($detalles, $productosLineas, $empresa);
+
             // Las claves "_promocion_*" son metadata para el POS (qué promoción tocó cada línea),
             // no columnas de detalle_ventas: se quitan antes de insertar.
-            $venta->detalles()->createMany(array_map(
+            $creados = $venta->detalles()->createMany(array_map(
                 fn (array $detalle) => array_filter($detalle, fn (string $clave) => ! str_starts_with($clave, '_'), ARRAY_FILTER_USE_KEY),
                 $detalles,
             ));
@@ -299,6 +308,22 @@ class VentaService
                 || $this->fechaDelRespaldo !== null
                 || \App\Support\Respaldo\OperacionesRespaldo::activo();
 
+            $salidas = [];
+
+            foreach ($consumos as $i => $lineaConsumos) {
+                foreach ($lineaConsumos as $id => $consumo) {
+                    $creados[$i]->consumos()->create(['producto_id' => $id, 'cantidad' => $consumo['cantidad']]);
+                    $salidas[$id] = ['producto' => $consumo['producto'], 'cantidad' => bcadd($salidas[$id]['cantidad'] ?? '0', $consumo['cantidad'], 3)];
+                }
+            }
+
+            // Varios platos comparten ingredientes: bloquear todo de una vez y en el mismo orden evita
+            // que dos cajas cobrando a la vez se traben entre sí.
+            if ($salidas !== []) {
+                Producto::whereIn('id', [...array_keys($salidas), ...array_map(fn (array $l) => $l['producto']->id, $productosLineas)])
+                    ->orderBy('id')->lockForUpdate()->pluck('id');
+            }
+
             foreach ($productosLineas as $item) {
                 $this->inventarioService->registrarMovimiento(
                     $item['producto'],
@@ -308,6 +333,22 @@ class VentaService
                     $venta->id,
                     $datos['user_id'] ?? null,
                     permitirNegativo: $permitirNegativo,
+                    localidad: $localidadVenta,
+                );
+            }
+
+            // Un ingrediente nunca impide cobrar: el plato ya se sirvió y lo normal es que falte
+            // registrar la compra. Queda en negativo y sale en las alertas.
+            foreach ($salidas as $salida) {
+                $this->inventarioService->registrarMovimiento(
+                    $salida['producto'],
+                    TipoMovimiento::SALIDA,
+                    OrigenMovimiento::VENTA,
+                    $salida['cantidad'],
+                    $venta->id,
+                    $datos['user_id'] ?? null,
+                    $salida['producto']->es_insumo ? 'Ingrediente de lo vendido' : 'En combo, receta o extra',
+                    permitirNegativo: $permitirNegativo || $salida['producto']->es_insumo,
                     localidad: $localidadVenta,
                 );
             }
@@ -459,6 +500,19 @@ class VentaService
             // revierte todo y la venta queda intacta.
             if ($requiereNotaCredito) {
                 $this->emitirNotaCredito($venta, $userId);
+            }
+
+            foreach ($this->consumosDe($venta) as $consumo) {
+                $this->inventarioService->registrarMovimiento(
+                    $consumo['producto'],
+                    TipoMovimiento::ENTRADA,
+                    OrigenMovimiento::ANULACION,
+                    $consumo['cantidad'],
+                    $venta->id,
+                    $userId,
+                    $motivo,
+                    localidad: $this->localidadVentaDe($venta),
+                );
             }
 
             foreach ($venta->detalles as $detalle) {
@@ -776,12 +830,15 @@ class VentaService
                         ->orWhereIn('tipo_comprobante', [TipoComprobante::NOTA_CREDITO->value, TipoComprobante::NOTA_CREDITO_FISICA->value]))
                     ->where('estado', '!=', EstadoVenta::ANULADA)
                     ->join('detalle_ventas', 'ventas.id', '=', 'detalle_ventas.venta_id')
-                    ->where('detalle_ventas.producto_id', $detalleOriginal->producto_id)
-                    ->when(
-                        $detalleOriginal->presentacion_id !== null,
-                        fn ($q) => $q->where('detalle_ventas.presentacion_id', $detalleOriginal->presentacion_id),
-                        fn ($q) => $q->whereNull('detalle_ventas.presentacion_id'),
-                    )
+                    // Las devoluciones anteriores a detalle_original_id se buscan por producto.
+                    ->where(fn ($q) => $q->where('detalle_ventas.detalle_original_id', $detalleOriginal->id)
+                        ->orWhere(fn ($v) => $v->whereNull('detalle_ventas.detalle_original_id')
+                            ->where('detalle_ventas.producto_id', $detalleOriginal->producto_id)
+                            ->when(
+                                $detalleOriginal->presentacion_id !== null,
+                                fn ($p) => $p->where('detalle_ventas.presentacion_id', $detalleOriginal->presentacion_id),
+                                fn ($p) => $p->whereNull('detalle_ventas.presentacion_id'),
+                            )))
                     ->sum('detalle_ventas.cantidad');
 
                 $disponible = bcsub((string) $detalleOriginal->cantidad, (string) $yaDevuelto, 3);
@@ -832,6 +889,7 @@ class VentaService
                     // Lo devuelto vale lo que costó al venderse, no el costo de hoy.
                     'costo_unitario' => $detalleOriginal->costo_unitario,
                     'destino_devolucion' => $destino,
+                    'detalle_original_id' => $detalleOriginal->id,
                 ];
 
                 $stockMovimientos[] = [
@@ -839,6 +897,14 @@ class VentaService
                     'cantidad' => bcmul($cantidad, (string) $detalleOriginal->factor, 3),
                     'destino' => $destino,
                 ];
+
+                foreach ($detalleOriginal->consumos()->with('producto')->get() as $consumo) {
+                    $devuelto = $this->bcround(bcmul((string) $consumo->cantidad, $proporcion, 9), 3);
+
+                    if (bccomp($devuelto, '0', 3) > 0) {
+                        $stockMovimientos[] = ['producto' => $consumo->producto, 'cantidad' => $devuelto, 'destino' => $destino];
+                    }
+                }
             }
 
             $total = bcadd($acumulado['subtotal'], $acumulado['total_itbis'], 2);
@@ -1265,7 +1331,8 @@ class VentaService
         $consolidadas = [];
         foreach ($lineas as $linea) {
             $precio = filled($linea['precio_unitario'] ?? null) ? $this->aMoneda($linea['precio_unitario']) : '';
-            $key = ($linea['producto_id'] ?? '').'_'.($linea['presentacion_id'] ?? '').'_'.$precio;
+            $key = ($linea['producto_id'] ?? '').'_'.($linea['presentacion_id'] ?? '').'_'.$precio
+                .(empty($linea['extras']) ? '' : '_'.md5((string) json_encode($linea['extras'])));
             if (isset($consolidadas[$key])) {
                 $consolidadas[$key]['cantidad'] = bcadd(
                     (string) ($consolidadas[$key]['cantidad'] ?? '0'),
@@ -1311,6 +1378,10 @@ class VentaService
                 throw new VentaInvalidaException("El producto #{$idProducto} no existe o está inactivo.");
             }
 
+            if ($producto->es_insumo) {
+                throw new VentaInvalidaException("«{$producto->nombre}» es un ingrediente: no se vende solo.");
+            }
+
             // presentacion_id viene del formulario/POS (client-controllable): el factor y el
             // nombre de la presentación se resuelven SIEMPRE desde la BD, nunca desde lo que
             // mande el cliente — de lo contrario se podría cobrar una caja pero descontar (y
@@ -1329,6 +1400,12 @@ class VentaService
 
                 $factor = (string) $presentacion->factor;
                 $descripcion = $presentacion->es_base ? $producto->nombre : "{$producto->nombre} - {$presentacion->nombre}";
+            }
+
+            $extras = is_array($linea['extras'] ?? null) ? $linea['extras'] : [];
+
+            if ($extras !== []) {
+                $descripcion = mb_substr($descripcion.' ('.implode(', ', array_column($extras, 'nombre')).')', 0, 255);
             }
 
             $precioUnitario = $this->aMoneda($linea['precio_unitario'] ?? $presentacion?->precio ?? $producto->precio);
@@ -1406,10 +1483,48 @@ class VentaService
 
             // El inventario SIEMPRE se mueve en unidad base: cantidad × factor (una caja de 24
             // consume 24 unidades base aunque la línea diga cantidad 1).
-            $productosLineas[] = ['producto' => $producto, 'cantidad' => bcmul($cantidad, $factor, 3)];
+            $productosLineas[] = [
+                'producto' => $producto, 'cantidad' => bcmul($cantidad, $factor, 3),
+                'vendidas' => $cantidad, 'presentacion' => $presentacion, 'extras' => $extras,
+            ];
         }
 
         return [$detalles, $productosLineas, $acumulado];
+    }
+
+    /**
+     * Consumo de cada línea y su costo real (el de los ingredientes o de lo que trae el combo).
+     *
+     * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<int, array{producto: Producto, cantidad: string}>>}
+     */
+    private function calcularConsumos(array $detalles, array $lineas, Empresa $empresa): array
+    {
+        $servicio = app(ConsumoService::class);
+        $conPartes = ProductoComponente::where('empresa_id', $empresa->id)
+            ->whereIn('producto_id', array_map(fn (array $l) => $l['producto']->id, $lineas))
+            ->distinct()->pluck('producto_id')->flip();
+        $consumos = [];
+
+        foreach ($lineas as $i => $l) {
+            if (! $conPartes->has($l['producto']->id) && $l['extras'] === []) {
+                continue;
+            }
+
+            $consumos[$i] = $servicio->deLinea($empresa, $l['producto'], $l['presentacion'], $l['vendidas'], $l['extras']);
+            $detalles[$i]['costo_unitario'] = $servicio->costo($empresa, $l['producto'], $l['presentacion'], $l['extras'])
+                ?? $detalles[$i]['costo_unitario'];
+        }
+
+        return [$detalles, $consumos];
+    }
+
+    /** @return array<int, array{producto: Producto, cantidad: string}> lo que la venta sacó por combos, recetas y extras */
+    private function consumosDe(Venta $venta): array
+    {
+        return DetalleVentaConsumo::whereIn('detalle_venta_id', $venta->detalles->modelKeys())->with('producto')->get()
+            ->groupBy('producto_id')->sortKeys()
+            ->map(fn ($c) => ['producto' => $c->first()->producto, 'cantidad' => $c->reduce(fn (string $s, $x) => bcadd($s, (string) $x->cantidad, 3), '0')])
+            ->values()->all();
     }
 
     private function resolverOrigen(mixed $origen): OrigenVenta

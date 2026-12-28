@@ -49,7 +49,7 @@ class ModulosEmpresaService
 
                 EmpresaModulo::updateOrCreate(
                     ['empresa_id' => $empresa->id, 'modulo' => $modulo],
-                    ['habilitado' => (bool) ($modulos[$modulo->value] ?? true)],
+                    ['habilitado' => (bool) ($modulos[$modulo->value] ?? $modulo->habilitadoSinFila())],
                 );
             }
         });

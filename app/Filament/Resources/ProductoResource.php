@@ -12,6 +12,7 @@ use App\Enums\TipoVenta;
 use App\Exceptions\StockInsuficienteException;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Filament\Resources\ProductoResource\Pages;
+use App\Filament\Resources\ProductoResource\RestauranteProducto;
 use App\Models\Categoria;
 use App\Models\Producto;
 use App\Services\CostoPrecioService;
@@ -350,6 +351,11 @@ class ProductoResource extends Resource
                             ->columnSpanFull(),
                     ]),
 
+                Tab::make('Restaurante')
+                    ->icon('heroicon-o-building-storefront')
+                    ->visible(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value && Filament::getTenant()->tieneModulo(Modulo::RESTAURANTE))
+                    ->components(RestauranteProducto::campos()),
+
                 Tab::make('Inventario')
                     ->icon('heroicon-o-archive-box')
                     ->columns(2)
@@ -358,6 +364,8 @@ class ProductoResource extends Resource
                             ->label('Controla stock')
                             ->default(false)
                             ->live()
+                            ->disabled(fn (?Producto $record): bool => (bool) $record?->partes()->exists())
+                            ->helperText(fn (?Producto $record): ?string => $record?->partes()->exists() ? 'Es un combo o tiene receta: rebaja lo que lleva, no una existencia propia.' : null)
                             ->columnSpanFull(),
 
                         // Solo lectura: el stock se mueve exclusivamente vía InventarioService
@@ -486,81 +494,89 @@ class ProductoResource extends Resource
                 TernaryFilter::make('activo')->label('Activo')->default(true),
             ])
             ->recordActions([
-                Action::make('existencias')
-                    ->label('Existencias')
-                    ->icon('heroicon-o-map-pin')
-                    ->color('gray')
-                    ->visible(fn (Producto $record): bool => $record->controla_stock && (auth()->user()?->can('inventario.ver_localidades') || auth()->user()?->can('productos.ver')))
-                    ->modalHeading(fn (Producto $record) => "Existencias — {$record->nombre}")
-                    ->modalContent(fn (Producto $record) => view('filament.modales.existencias-producto', [
-                        'datos' => \App\Support\ExistenciaVisible::paraProducto($record, auth()->user(), Filament::getTenant()),
-                    ]))
-                    ->modalSubmitAction(false)
-                    ->modalCancelActionLabel('Cerrar'),
-                Action::make('ajustarStock')
-                    ->label('Ajustar stock')
-                    ->icon('heroicon-o-adjustments-horizontal')
-                    ->visible(fn (): bool => auth()->user()?->can('inventario.ajustar') ?? false)
-                    ->schema([
-                        Select::make('tipo')
-                            ->label('Tipo')
-                            ->options([
-                                TipoMovimiento::ENTRADA->value => 'Entrada',
-                                TipoMovimiento::SALIDA->value => 'Salida',
-                                TipoMovimiento::AJUSTE->value => 'Ajuste',
-                            ])
-                            ->required(),
-
-                        Select::make('localidad_id')
-                            ->label('Localidad')
-                            ->helperText('Solo las localidades de tu sucursal.')
-                            ->options(fn () => array_replace([], ...array_values(\App\Filament\Resources\RequisicionResource::opcionesLocalidades(soloMiSucursal: true))))
-                            ->default(fn () => app(\App\Services\LocalidadService::class)->localidadDeVenta(
-                                app(\App\Services\LocalidadService::class)->sucursalDe(Filament::getTenant(), auth()->user())
-                            )->id)
-                            ->required(),
-
-                        TextInput::make('cantidad')
-                            ->label('Cantidad')
-                            ->numeric()
-                            ->required()
-                            ->minValue(0.001),
-
-                        Textarea::make('observacion')
-                            ->label('Observación')
-                            ->rows(2),
-                    ])
-                    ->action(function (Producto $record, array $data): void {
-                        try {
-                            // La localidad viene del formulario: se revalida empresa y sucursal.
-                            $localidad = filled($data['localidad_id'] ?? null)
-                                ? app(\App\Services\LocalidadService::class)->localidadDeEmpresa(Filament::getTenant(), (int) $data['localidad_id'])
-                                : null;
-
-                            if ($localidad !== null && ! app(\App\Services\RequisicionService::class)->esDeSuSucursal(auth()->user(), $localidad)) {
-                                throw new \RuntimeException('No puedes ajustar una localidad de otra sucursal.');
-                            }
-
-                            DB::transaction(fn () => app(InventarioService::class)->registrarMovimiento(
-                                $record,
-                                TipoMovimiento::from($data['tipo']),
-                                OrigenMovimiento::AJUSTE,
-                                (string) $data['cantidad'],
-                                null,
-                                auth()->id(),
-                                $data['observacion'] ?? null,
-                                localidad: $localidad,
-                            ));
-                        } catch (StockInsuficienteException|\RuntimeException $e) {
-                            Notification::make()->title(MensajeError::para($e))->danger()->send();
-
-                            return;
-                        }
-
-                        Notification::make()->title('Stock ajustado')->success()->send();
-                    }),
+                ...self::accionesDeExistencia(),
             ])
             ->defaultSort('nombre');
+    }
+
+    /** Ver existencias y ajustar: también las usa IngredienteResource. @return array<int, Action> */
+    public static function accionesDeExistencia(): array
+    {
+        return [
+            Action::make('existencias')
+                ->label('Existencias')
+                ->icon('heroicon-o-map-pin')
+                ->color('gray')
+                ->visible(fn (Producto $record): bool => $record->controla_stock && (auth()->user()?->can('inventario.ver_localidades') || auth()->user()?->can('productos.ver')))
+                ->modalHeading(fn (Producto $record) => "Existencias — {$record->nombre}")
+                ->modalContent(fn (Producto $record) => view('filament.modales.existencias-producto', [
+                    'datos' => \App\Support\ExistenciaVisible::paraProducto($record, auth()->user(), Filament::getTenant()),
+                ]))
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('Cerrar'),
+            Action::make('ajustarStock')
+                ->label('Ajustar stock')
+                ->icon('heroicon-o-adjustments-horizontal')
+                ->visible(fn (): bool => auth()->user()?->can('inventario.ajustar') ?? false)
+                ->schema([
+                    Select::make('tipo')
+                        ->label('Tipo')
+                        ->options([
+                            TipoMovimiento::ENTRADA->value => 'Entrada',
+                            TipoMovimiento::SALIDA->value => 'Salida',
+                            TipoMovimiento::AJUSTE->value => 'Ajuste',
+                        ])
+                        ->required(),
+
+                    Select::make('localidad_id')
+                        ->label('Localidad')
+                        ->helperText('Solo las localidades de tu sucursal.')
+                        ->options(fn () => array_replace([], ...array_values(\App\Filament\Resources\RequisicionResource::opcionesLocalidades(soloMiSucursal: true))))
+                        ->default(fn () => app(\App\Services\LocalidadService::class)->localidadDeVenta(
+                            app(\App\Services\LocalidadService::class)->sucursalDe(Filament::getTenant(), auth()->user())
+                        )->id)
+                        ->required(),
+
+                    TextInput::make('cantidad')
+                        ->label('Cantidad')
+                        ->numeric()
+                        ->required()
+                        ->minValue(0.001),
+
+                    Textarea::make('observacion')
+                        ->label('Observación')
+                        ->rows(2),
+                ])
+                ->action(function (Producto $record, array $data): void {
+                    try {
+                        // La localidad viene del formulario: se revalida empresa y sucursal.
+                        $localidad = filled($data['localidad_id'] ?? null)
+                            ? app(\App\Services\LocalidadService::class)->localidadDeEmpresa(Filament::getTenant(), (int) $data['localidad_id'])
+                            : null;
+
+                        if ($localidad !== null && ! app(\App\Services\RequisicionService::class)->esDeSuSucursal(auth()->user(), $localidad)) {
+                            throw new \RuntimeException('No puedes ajustar una localidad de otra sucursal.');
+                        }
+
+                        DB::transaction(fn () => app(InventarioService::class)->registrarMovimiento(
+                            $record,
+                            TipoMovimiento::from($data['tipo']),
+                            OrigenMovimiento::AJUSTE,
+                            (string) $data['cantidad'],
+                            null,
+                            auth()->id(),
+                            $data['observacion'] ?? null,
+                            localidad: $localidad,
+                        ));
+                    } catch (StockInsuficienteException|\RuntimeException $e) {
+                        Notification::make()->title(MensajeError::para($e))->danger()->send();
+
+                        return;
+                    }
+
+                    Notification::make()->title('Stock ajustado')->success()->send();
+                }),
+        ];
     }
 
     /** Categoría elegida en el formulario, solo de la empresa activa (categoria_id es client-controllable). */
@@ -575,7 +591,7 @@ class ProductoResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['categoria']);
+        return parent::getEloquentQuery()->where('es_insumo', false)->with(['categoria']);
     }
 
     public static function getPages(): array

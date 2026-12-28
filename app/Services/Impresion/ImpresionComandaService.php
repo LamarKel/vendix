@@ -118,6 +118,10 @@ class ImpresionComandaService
                 }
                 $printer->text($ultima.str_repeat(' ', max(1, $columnas - strlen($ultima) - strlen($l['importe']))).$l['importe']."\n");
 
+                foreach ($l['detalle'] as $detalle) {
+                    $linea('   '.$detalle, $columnas);
+                }
+
                 continue;
             }
 
@@ -125,6 +129,11 @@ class ImpresionComandaService
             $printer->setEmphasis(true);
             $printer->setTextSize(1, 2);
             $linea("{$l['cantidad']} x {$l['descripcion']}", $columnas);
+
+            foreach ($l['detalle'] as $detalle) {
+                $linea('   '.$detalle, $columnas);
+            }
+
             $printer->setTextSize(1, 1);
             $printer->setEmphasis(false);
 

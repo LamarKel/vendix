@@ -13,12 +13,14 @@ class ComandaDetalle extends Model
 
     protected $fillable = [
         'comanda_id', 'producto_id', 'presentacion_id', 'descripcion', 'cantidad', 'precio_unitario',
-        'nota', 'envio', 'enviado_en', 'anulado_en', 'anulado_por', 'motivo_anulacion',
+        'nota', 'extras', 'incluye', 'envio', 'enviado_en', 'anulado_en', 'anulado_por', 'motivo_anulacion',
     ];
 
     protected $casts = [
         'cantidad' => 'decimal:3',
         'precio_unitario' => 'decimal:2',
+        'extras' => 'array',
+        'incluye' => 'array',
         'envio' => 'integer',
         'enviado_en' => 'datetime',
         'anulado_en' => 'datetime',
@@ -52,6 +54,12 @@ class ComandaDetalle extends Model
     public function importe(): string
     {
         return bcmul((string) $this->precio_unitario, (string) $this->cantidad, 2);
+    }
+
+    /** "Queso extra, Tocineta" o null. */
+    public function extrasTexto(): ?string
+    {
+        return $this->extras ? implode(', ', array_column($this->extras, 'nombre')) : null;
     }
 
     public function cantidadTexto(): string

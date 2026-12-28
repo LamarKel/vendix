@@ -26,7 +26,7 @@ class EditEmpresa extends EditRecord
         $habilitados = $record->modulos()->get()->keyBy(fn (EmpresaModulo $m) => $m->modulo->value);
 
         foreach (Modulo::cases() as $modulo) {
-            $data['modulos'][$modulo->value] = $habilitados->get($modulo->value)?->habilitado ?? true;
+            $data['modulos'][$modulo->value] = $habilitados->get($modulo->value)?->habilitado ?? $modulo->habilitadoSinFila();
         }
 
         return $data;

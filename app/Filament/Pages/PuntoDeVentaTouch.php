@@ -241,7 +241,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
     {
         return Producto::query()
             ->where('empresa_id', $this->empresaId())
-            ->where('activo', true)
+            ->vendibles()
             ->when($this->categoriaId !== null, fn (Builder $q) => $q->where('categoria_id', $this->categoriaId))
             ->with(['presentaciones' => fn ($q) => $q->where('activa', true)->where('es_base', true)])
             ->orderBy('nombre')
@@ -274,7 +274,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
     {
         $producto = Producto::query()
             ->where('empresa_id', $this->empresaId())
-            ->where('activo', true)
+            ->vendibles()
             ->find($productoId);
 
         if ($producto === null) {

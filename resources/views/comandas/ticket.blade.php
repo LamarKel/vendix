@@ -22,8 +22,10 @@
         @foreach ($documento->lineas as $linea)
             @if ($linea['importe'] !== null)
                 <table><tr><td>{{ $linea['cantidad'] }} x {{ $linea['descripcion'] }}</td><td class="derecha">{{ $linea['importe'] }}</td></tr></table>
+                @foreach ($linea['detalle'] as $detalle)<p>&nbsp;&nbsp;{{ $detalle }}</p>@endforeach
             @else
                 <p class="plato">{{ $linea['cantidad'] }} x {{ $linea['descripcion'] }}</p>
+                @foreach ($linea['detalle'] as $detalle)<p class="negrita">&nbsp;&nbsp;{{ $detalle }}</p>@endforeach
                 @if ($linea['nota'])<p class="negrita">&nbsp;&nbsp;&gt;&gt; {{ mb_strtoupper($linea['nota']) }}</p>@endif
             @endif
         @endforeach

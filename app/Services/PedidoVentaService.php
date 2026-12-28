@@ -58,7 +58,7 @@ class PedidoVentaService
 
         $productos = Producto::query()
             ->where('empresa_id', $empresa->id)
-            ->where('activo', true)
+            ->vendibles()
             ->whereIn('id', array_map(fn ($l) => (int) ($l['producto_id'] ?? 0), $lineas))
             ->get()
             ->keyBy('id');

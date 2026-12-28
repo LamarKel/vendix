@@ -6,19 +6,25 @@ namespace App\Services;
 
 use App\Enums\EstadoComanda;
 use App\Enums\FormaPago;
+use App\Enums\MotivoMerma;
+use App\Enums\OrigenMovimiento;
 use App\Enums\OrigenVenta;
 use App\Enums\TipoComanda;
+use App\Enums\TipoMovimiento;
 use App\Enums\TipoVenta;
 use App\Models\Comanda;
 use App\Models\ComandaDetalle;
 use App\Models\Empresa;
+use App\Models\Localidad;
 use App\Models\Mesa;
 use App\Models\Producto;
+use App\Models\ProductoComponente;
 use App\Models\ProductoPresentacion;
 use App\Models\StockLocalidad;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\ComprobanteVenta;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -35,6 +41,7 @@ class ComandaService
     public function __construct(
         private readonly VentaService $ventas,
         private readonly LocalidadService $localidades,
+        private readonly ExtrasService $extras,
     ) {}
 
     public function abrirMesa(Empresa $empresa, int $mesaId, User $mesero, int $comensales = 1): Comanda
@@ -105,13 +112,14 @@ class ComandaService
         });
     }
 
-    public function agregar(Empresa $empresa, int $comandaId, User $usuario, int $productoId, ?int $presentacionId = null): ComandaDetalle
+    /** @param array<int, mixed> $opciones ids de los extras elegidos */
+    public function agregar(Empresa $empresa, int $comandaId, User $usuario, int $productoId, ?int $presentacionId = null, array $opciones = [], string $nota = ''): ComandaDetalle
     {
         $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para tomar órdenes.');
 
-        return DB::transaction(function () use ($empresa, $comandaId, $usuario, $productoId, $presentacionId) {
+        return DB::transaction(function () use ($empresa, $comandaId, $usuario, $productoId, $presentacionId, $opciones, $nota) {
             $comanda = $this->bloquear($empresa, $comandaId);
-            $producto = Producto::where('empresa_id', $empresa->id)->where('activo', true)->find($productoId);
+            $producto = Producto::where('empresa_id', $empresa->id)->vendibles()->find($productoId);
 
             if ($producto === null) {
                 throw new RuntimeException('Ese producto no existe o está inactivo.');
@@ -129,12 +137,15 @@ class ComandaService
                 throw new RuntimeException("Esa presentación de «{$producto->nombre}» no es válida.");
             }
 
-            $this->exigirExistencia($empresa, $usuario, $producto, (string) ($presentacion?->factor ?? 1));
+            $extras = $this->extras->resolver($empresa, $producto, $opciones);
+            $nota = mb_substr(trim($nota), 0, 150);
+            $this->exigirExistencia($empresa, $usuario, $producto, $presentacion, '1', $extras);
 
-            // Mismo plato, sin enviar y sin nota: se suma a la línea en vez de repetirla.
-            $detalle = $comanda->detalles()
+            // Mismo plato con los mismos extras, sin enviar y sin nota: se suma a la línea.
+            $detalle = $nota !== '' ? null : $comanda->detalles()
                 ->where('producto_id', $producto->id)->where('presentacion_id', $presentacion?->id)
-                ->whereNull('envio')->whereNull('anulado_en')->whereNull('nota')->first();
+                ->whereNull('envio')->whereNull('anulado_en')->whereNull('nota')->get()
+                ->first(fn (ComandaDetalle $d) => array_column($d->extras ?? [], 'opcion_id') === array_column($extras, 'opcion_id'));
 
             if ($detalle !== null) {
                 $detalle->update(['cantidad' => bcadd((string) $detalle->cantidad, '1', 3)]);
@@ -146,7 +157,12 @@ class ComandaService
                         ? "{$producto->nombre} - {$presentacion->nombre}"
                         : $producto->nombre, 0, 255),
                     'cantidad' => 1,
-                    'precio_unitario' => $presentacion?->precio ?? $producto->precio,
+                    // El precio lleva sumados los extras.
+                    'precio_unitario' => array_reduce($extras, fn (string $s, array $e) => bcadd($s, $e['precio'], 2), (string) ($presentacion?->precio ?? $producto->precio)),
+                    'nota' => $nota ?: null,
+                    'extras' => $extras ?: null,
+                    'incluye' => $producto->combo()->with(['componente', 'componentePresentacion'])->get()
+                        ->map(fn (ProductoComponente $c) => $c->texto())->all() ?: null,
                 ]);
             }
 
@@ -173,8 +189,7 @@ class ComandaService
             }
 
             if ($delta > 0) {
-                $factor = (string) (ProductoPresentacion::whereKey($detalle->presentacion_id)->value('factor') ?? 1);
-                $this->exigirExistencia($empresa, $usuario, $detalle->producto, bcmul($factor, (string) $delta, 3));
+                $this->exigirExistencia($empresa, $usuario, $detalle->producto, ProductoPresentacion::find($detalle->presentacion_id), (string) $delta, $detalle->extras ?? []);
             }
 
             bccomp($cantidad, '0', 3) <= 0 ? $detalle->delete() : $detalle->update(['cantidad' => $cantidad]);
@@ -200,13 +215,16 @@ class ComandaService
         return DB::transaction(fn () => $this->enviarPendientes($this->bloquear($empresa, $comandaId)));
     }
 
-    /** Anula una línea que ya salió a cocina: queda registrada con quién y por qué. */
-    public function anularLinea(Empresa $empresa, int $comandaId, User $usuario, int $detalleId, string $motivo): ComandaDetalle
+    /**
+     * Anula una línea que ya salió a cocina: queda registrada con quién y por qué. Con $preparada, lo
+     * que se gastó sale del inventario como merma (no se vendió, pero tampoco volvió al estante).
+     */
+    public function anularLinea(Empresa $empresa, int $comandaId, User $usuario, int $detalleId, string $motivo, bool $preparada = false): ComandaDetalle
     {
         $this->exigir($usuario, 'comandas.anular', 'No tienes permiso para anular lo que ya se envió a cocina.');
         $motivo = $this->motivo($motivo);
 
-        return DB::transaction(function () use ($empresa, $comandaId, $usuario, $detalleId, $motivo) {
+        return DB::transaction(function () use ($empresa, $comandaId, $usuario, $detalleId, $motivo, $preparada) {
             $comanda = $this->bloquear($empresa, $comandaId);
             $detalle = $comanda->detalles()->whereNotNull('envio')->whereNull('anulado_en')->find($detalleId);
 
@@ -216,6 +234,10 @@ class ComandaService
 
             $detalle->update(['anulado_en' => now(), 'anulado_por' => $usuario->id, 'motivo_anulacion' => $motivo]);
             $this->recalcular($comanda);
+
+            if ($preparada) {
+                $this->mermar($empresa, $comanda, collect([$detalle]), $usuario, $motivo);
+            }
 
             return $detalle;
         });
@@ -324,16 +346,20 @@ class ComandaService
     }
 
     /** Cierra la cuenta sin venta. Si ya había salido algo a cocina exige el permiso de anular. */
-    public function cancelar(Empresa $empresa, int $comandaId, User $usuario, string $motivo): void
+    public function cancelar(Empresa $empresa, int $comandaId, User $usuario, string $motivo, bool $preparada = false): void
     {
         $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para cancelar cuentas.');
 
-        DB::transaction(function () use ($empresa, $comandaId, $usuario, $motivo) {
+        DB::transaction(function () use ($empresa, $comandaId, $usuario, $motivo, $preparada) {
             $comanda = $this->bloquear($empresa, $comandaId);
 
             if ($comanda->detalles()->where('envio', '>', 0)->exists()) {
                 $this->exigir($usuario, 'comandas.anular', 'Ya se envió comida a cocina: solo un supervisor puede cancelar esta cuenta.');
                 $motivo = $this->motivo($motivo);
+
+                if ($preparada) {
+                    $this->mermar($empresa, $comanda, $comanda->detalles()->where('envio', '>', 0)->whereNull('anulado_en')->get(), $usuario, $motivo);
+                }
             }
 
             $comanda->update([
@@ -403,6 +429,7 @@ class ComandaService
             'presentacion_id' => $d->presentacion_id,
             'cantidad' => (float) $d->cantidad,
             'precio_unitario' => (string) $d->precio_unitario,
+            'extras' => $d->extras ?? [],
         ])->all();
     }
 
@@ -464,30 +491,95 @@ class ComandaService
 
     /**
      * Se revisa al PEDIR, contando lo que ya está en otras cuentas abiertas: que falte un producto al
-     * cobrar, cuando ya se sirvió, no tiene arreglo.
+     * cobrar, cuando ya se sirvió, no tiene arreglo. Cuenta lo que trae un combo y los extras que son
+     * mercancía; los ingredientes no frenan la orden (ver VentaService::registrar()).
      */
-    private function exigirExistencia(Empresa $empresa, User $usuario, Producto $producto, string $cantidad): void
+    private function exigirExistencia(Empresa $empresa, User $usuario, Producto $producto, ?ProductoPresentacion $presentacion, string $cantidad, array $extras): void
     {
-        if (! $producto->controla_stock || $empresa->config()->permite_stock_negativo) {
+        if ($empresa->config()->permite_stock_negativo) {
             return;
         }
 
-        $caja = app(ArqueoCajaService::class)->arqueoAbiertoDe($usuario->id, $empresa)?->caja;
-        $localidad = $this->localidades->localidadDeVenta($this->localidades->sucursalDe($empresa, $usuario, $caja));
-        $hay = (string) (StockLocalidad::where('empresa_id', $empresa->id)->where('localidad_id', $localidad->id)
-            ->where('producto_id', $producto->id)->value('cantidad') ?? 0);
+        $necesita = app(ConsumoService::class)->mercancia($empresa, $producto, $presentacion, $cantidad, $extras);
 
-        $pedido = (string) (ComandaDetalle::query()
+        if ($producto->controla_stock) {
+            $propia = bcmul((string) ($presentacion?->factor ?? 1), $cantidad, 3);
+            $necesita[$producto->id] = ['producto' => $producto, 'cantidad' => bcadd($necesita[$producto->id]['cantidad'] ?? '0', $propia, 3)];
+        }
+
+        if ($necesita === []) {
+            return;
+        }
+
+        $localidad = $this->localidadDeVenta($empresa, $usuario);
+
+        foreach ($necesita as ['producto' => $p, 'cantidad' => $falta]) {
+            $hay = (string) (StockLocalidad::where('empresa_id', $empresa->id)->where('localidad_id', $localidad->id)
+                ->where('producto_id', $p->id)->value('cantidad') ?? 0);
+
+            if (bccomp(bcadd($this->pedidoEnCuentas($empresa, $p), $falta, 3), $hay, 3) > 0) {
+                throw new RuntimeException("No queda suficiente «{$p->nombre}» en existencia.");
+            }
+        }
+    }
+
+    /** Cuánto de un producto está pedido sin cobrar: solo, dentro de combos y como extra. */
+    private function pedidoEnCuentas(Empresa $empresa, Producto $producto): string
+    {
+        $lineas = fn () => ComandaDetalle::query()
             ->join('comandas as c', 'c.id', '=', 'comanda_detalles.comanda_id')
             ->leftJoin('producto_presentaciones as pp', 'pp.id', '=', 'comanda_detalles.presentacion_id')
             ->where('c.empresa_id', $empresa->id)
             ->whereIn('c.estado', array_map(fn (EstadoComanda $e) => $e->value, EstadoComanda::vivas()))
-            ->where('comanda_detalles.producto_id', $producto->id)
-            ->whereNull('comanda_detalles.anulado_en')
-            ->sum(DB::raw('comanda_detalles.cantidad * COALESCE(pp.factor, 1)')) ?: 0);
+            ->whereNull('comanda_detalles.anulado_en');
 
-        if (bccomp(bcadd($pedido, $cantidad, 3), $hay, 3) > 0) {
-            throw new RuntimeException("No queda suficiente «{$producto->nombre}» en existencia.");
+        $solo = $lineas()->where('comanda_detalles.producto_id', $producto->id)
+            ->sum(DB::raw('comanda_detalles.cantidad * COALESCE(pp.factor, 1)'));
+        $enCombo = $lineas()
+            ->join('producto_componentes as pc', 'pc.producto_id', '=', 'comanda_detalles.producto_id')
+            ->leftJoin('producto_presentaciones as cp', 'cp.id', '=', 'pc.componente_presentacion_id')
+            ->where('pc.tipo', ProductoComponente::COMBO)->where('pc.componente_id', $producto->id)
+            ->sum(DB::raw('comanda_detalles.cantidad * COALESCE(pp.factor, 1) * pc.cantidad * COALESCE(cp.factor, 1)'));
+        $comoExtra = $lineas()
+            ->crossJoin(DB::raw("LATERAL jsonb_array_elements(COALESCE(comanda_detalles.extras, '[]'::jsonb)) as x"))
+            ->whereRaw("(x->>'producto_id')::bigint = ?", [$producto->id])
+            ->sum(DB::raw("comanda_detalles.cantidad * (x->>'cantidad')::numeric"));
+
+        return array_reduce([$solo, $enCombo, $comoExtra], fn (string $s, $v) => bcadd($s, (string) ($v ?: 0), 3), '0');
+    }
+
+    private function localidadDeVenta(Empresa $empresa, User $usuario): Localidad
+    {
+        $caja = app(ArqueoCajaService::class)->arqueoAbiertoDe($usuario->id, $empresa)?->caja;
+
+        return $this->localidades->localidadDeVenta($this->localidades->sucursalDe($empresa, $usuario, $caja));
+    }
+
+    /** @param Collection<int, ComandaDetalle> $detalles */
+    private function mermar(Empresa $empresa, Comanda $comanda, Collection $detalles, User $usuario, string $motivo): void
+    {
+        $consumo = app(ConsumoService::class);
+        $gasto = [];
+
+        foreach ($detalles as $d) {
+            $presentacion = ProductoPresentacion::find($d->presentacion_id);
+            $lineas = $consumo->deLinea($empresa, $d->producto, $presentacion, (string) $d->cantidad, $d->extras ?? []);
+            $lineas[] = ['producto' => $d->producto, 'cantidad' => bcmul((string) $d->cantidad, (string) ($presentacion?->factor ?? 1), 3)];
+
+            foreach ($lineas as ['producto' => $p, 'cantidad' => $cantidad]) {
+                $gasto[$p->id] = ['producto' => $p, 'cantidad' => bcadd($gasto[$p->id]['cantidad'] ?? '0', $cantidad, 3)];
+            }
+        }
+
+        ksort($gasto);
+        $localidad = $this->localidadDeVenta($empresa, $usuario);
+
+        foreach ($gasto as ['producto' => $p, 'cantidad' => $cantidad]) {
+            app(InventarioService::class)->registrarMovimiento(
+                $p, TipoMovimiento::SALIDA, OrigenMovimiento::MERMA, $cantidad, userId: $usuario->id,
+                observacion: mb_substr("Preparado y anulado, {$comanda->etiquetaNumero()}: {$motivo}", 0, 255),
+                permitirNegativo: true, motivo: MotivoMerma::OTRO, localidad: $localidad,
+            );
         }
     }
 

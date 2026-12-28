@@ -104,6 +104,14 @@
     .ms-prod b { font-weight: 600; font-size: .95rem; }
     .ms-ver { display: none; }
 
+    /* Extras del plato tocado */
+    .ms-elige { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 1rem; background: rgba(28, 36, 48, .45); }
+    .ms-hoja { width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; background: #fff; border-radius: 10px; overflow: hidden; }
+    .ms-grupos { flex: 1; min-height: 0; overflow-y: auto; padding: .4rem 1.1rem 1rem; }
+    .ms-ops { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .5rem; margin-top: .5rem; }
+    .ms-op { display: flex; justify-content: space-between; align-items: center; gap: .6rem; min-height: 48px; padding: .4rem .8rem; border: 1px solid #C6CCD3; border-radius: 6px; text-align: left; }
+    .ms-op[aria-checked="true"] { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); background: #EFF6F3; font-weight: 600; }
+
     /* Para llevar y delivery */
     .ms-lista { flex: 1; overflow: auto; padding: 1rem; } .ms-lista table { width: 100%; max-width: 1000px; margin: 0 auto; background: #fff; border: 1px solid var(--linea); border-collapse: collapse; }
     .ms-lista th { text-align: left; font-size: .8rem; font-weight: 600; color: var(--gris); } .ms-lista :is(th, td) { padding: .75rem .9rem; border-bottom: 1px solid #EEF0F2; }
@@ -287,7 +295,7 @@
         @php $menu = $this->menu(); $conFotos = $menu->contains(fn ($p) => $p['imagen'] !== null); @endphp
         <div class="ms-prods">
           @forelse ($menu as $p)
-            <button type="button" class="ms-prod" wire:key="p-{{ $p['producto_id'] }}-{{ $p['presentacion_id'] }}" wire:click="agregar({{ $p['producto_id'] }}, {{ $p['presentacion_id'] ?? 'null' }})">
+            <button type="button" class="ms-prod" wire:key="p-{{ $p['producto_id'] }}-{{ $p['presentacion_id'] }}" wire:click="tocarPlato({{ $p['producto_id'] }}, {{ $p['presentacion_id'] ?? 'null' }})">
               @if ($p['imagen'])
                 <img class="ms-foto" src="{{ $p['imagen'] }}" alt="" loading="lazy">
               @elseif ($conFotos)
@@ -302,6 +310,7 @@
         <button type="button" class="ms-btn ms-btn-p ms-ver" x-on:click="viendo = true">Ver la cuenta, {{ $dinero($comanda->total) }}</button>
       </section>
       @include('filament.pages.partials.mesas-cuenta', ['cajon' => false])
+      @if ($plato = $this->plato())@include('filament.pages.partials.mesas-extras')@endif
     </div>
   @else
     <header class="ms-barra">

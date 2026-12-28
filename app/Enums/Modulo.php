@@ -32,6 +32,7 @@ enum Modulo: string
     case VENTAS_DESPACHOS = 'ventas_despachos';
 
     case RESTAURANTE = 'restaurante';
+    case RESTAURANTE_INGREDIENTES = 'restaurante_ingredientes';
 
     case INVENTARIO_KARDEX = 'inventario_kardex';
     case INVENTARIO_MERMAS = 'inventario_mermas';
@@ -70,6 +71,7 @@ enum Modulo: string
             self::VENTAS_DELIVERY => 'Delivery (motoristas)',
             self::VENTAS_DESPACHOS => 'Despachos y conduces (entregas por partes)',
             self::RESTAURANTE => 'Restaurante (mesas y comandas)',
+            self::RESTAURANTE_INGREDIENTES => 'Inventario de ingredientes (recetas)',
             self::INVENTARIO_KARDEX => 'Kardex',
             self::INVENTARIO_MERMAS => 'Mermas',
             self::INVENTARIO_LOCALIDADES => 'Sucursales y localidades',
@@ -100,7 +102,7 @@ enum Modulo: string
             self::VENTAS_POS, self::VENTAS_LISTADO, self::VENTAS_ARQUEO_CAJA,
             self::VENTAS_CAJAS, self::VENTAS_PEDIDOS, self::VENTAS_DELIVERY, self::VENTAS_DESPACHOS => 'Ventas',
 
-            self::RESTAURANTE => 'Restaurante',
+            self::RESTAURANTE, self::RESTAURANTE_INGREDIENTES => 'Restaurante',
 
             self::INVENTARIO_KARDEX, self::INVENTARIO_MERMAS, self::INVENTARIO_LOCALIDADES => 'Inventario',
 
@@ -124,6 +126,25 @@ enum Modulo: string
     public function esBloqueado(): bool
     {
         return false;
+    }
+
+    /**
+     * Valor cuando la empresa no tiene fila de este módulo (es anterior a él). El de ingredientes se
+     * cobra y se configura aparte: nunca aparece solo, lo enciende el super-admin.
+     */
+    public function habilitadoSinFila(): bool
+    {
+        return $this !== self::RESTAURANTE_INGREDIENTES;
+    }
+
+    /** Aclaración bajo el interruptor en Empresas → Módulos. */
+    public function ayuda(): ?string
+    {
+        return match ($this) {
+            self::RESTAURANTE => 'Mesas, comandas, extras y combos.',
+            self::RESTAURANTE_INGREDIENTES => 'Recetas por plato: al vender rebaja los ingredientes. Necesita el módulo de mesas.',
+            default => null,
+        };
     }
 
     /**

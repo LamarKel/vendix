@@ -261,7 +261,23 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
   Cocina, la comanda sale por la de Facturación.
 - Permisos: `comandas.tomar`, `comandas.cobrar`, `comandas.anular`, `mesas.administrar`. Rol Mesero solo
   en empresas con perfil restaurante. Demo: `RestauranteDemoSeeder` (`demo-restaurante`).
-- Pendiente: extras con precio, combos, receta (rebajar ingredientes), 10 % de propina legal (no se
+- Extras (`GrupoExtra` → `OpcionExtra`, Restaurante → Extras; `minimo`/`maximo` por grupo): `ExtrasService::resolver()`
+  valida lo tocado y devuelve la copia que se guarda en `comanda_detalles.extras`; el precio va sumado en
+  `precio_unitario`. A la venta llegan en `lineas[].extras` (solo desde un service): entran en la descripción.
+- Combos y recetas: una tabla, `producto_componentes` (tipo `combo` | `receta`), pestaña Restaurante del producto.
+  El producto queda con `controla_stock = false`. Un combo no lleva otro combo ni ingredientes sueltos. La receta puede
+  ir por tamaño (`presentacion_id`) y en otra unidad de la misma familia (`UnidadIngrediente`: compra en lb, receta en oz).
+- Ingrediente = `productos.es_insumo`: se compra, cuenta y merma como cualquiera, pero no se vende (`Producto::vendibles()`
+  en toda pantalla de venta; `VentaService` lo rechaza). Pantalla propia: Restaurante → Ingredientes.
+- `Modulo::RESTAURANTE_INGREDIENTES` lo enciende solo el super-admin (Empresas → Módulos) y nace apagado, también en
+  empresas sin fila (`habilitadoSinFila()`). Preguntar siempre `Empresa::controlaIngredientes()`. Apagado: las recetas se
+  conservan pero no rebajan; extras y combos siguen.
+- `ConsumoService` es el único que calcula qué más sale del inventario y su costo. `VentaService::registrar()` lo guarda en
+  `detalle_venta_consumos` (vale para cualquier POS); anular y devolver reponen ESO, no la receta de hoy. Un ingrediente
+  agotado no impide cobrar (queda en negativo y sale en alertas); un artículo de un combo sí, y se revisa al pedir.
+- Anular o cancelar algo ya preparado puede sacar lo gastado como merma (casilla "La cocina ya lo preparó").
+- Devoluciones: `detalle_ventas.detalle_original_id` dice qué línea se devolvió (el mismo plato puede ir dos veces).
+- Pendiente: 10 % de propina legal (no se
   calcula: afecta total, ticket, 607 y e-CF) y vender sin internet (no pasa al respaldo local).
 
 ### Despachos (ferretería)

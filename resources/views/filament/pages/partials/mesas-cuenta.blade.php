@@ -30,6 +30,7 @@
         @foreach ($nuevas as $d)
           <div class="ms-linea" wire:key="d-{{ $d->id }}">
             <div class="ms-fila"><span>{{ $d->descripcion }}</span><span class="ms-num">{{ number_format((float) $d->importe(), 2) }}</span></div>
+            @include('filament.pages.partials.mesas-detalle')
             @if ($toma)
               <div class="ms-fila" style="margin-top:.45rem">
                 <span class="ms-cant"><button type="button" wire:click="sumar({{ $d->id }}, -1)" aria-label="Quitar uno">&minus;</button><span>{{ $d->cantidadTexto() }}</span><button type="button" wire:click="sumar({{ $d->id }}, 1)" aria-label="Agregar uno">+</button></span>
@@ -44,6 +45,7 @@
         @foreach ($enviadas as $d)
           <div class="ms-linea" wire:key="d-{{ $d->id }}">
             <div class="ms-fila {{ $d->anulado() ? 'ms-anulada' : '' }}"><span>{{ $d->cantidadTexto() }} x {{ $d->descripcion }}</span><span class="ms-num">{{ number_format((float) $d->importe(), 2) }}</span></div>
+            @include('filament.pages.partials.mesas-detalle')
             @if ($d->anulado() || $d->nota)<div class="ms-gris" style="font-size:.82rem">{{ $d->anulado() ? 'Anulado: '.$d->motivo_anulacion : $d->nota }}</div>@endif
             @if ($cajon && ! $d->anulado() && $this->puede('comandas.anular'))
               <button type="button" class="ms-btn" style="min-height:34px;margin-top:.4rem;color:#B42318" x-cloak x-show="anulando" wire:click="mountAction('anularLinea', { linea: {{ $d->id }} })">Anular este artículo</button>

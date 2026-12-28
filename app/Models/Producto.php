@@ -23,7 +23,7 @@ class Producto extends Model
     use LogsActivity;
 
     protected $fillable = [
-        'empresa_id', 'codigo', 'codigo_barra', 'nombre', 'descripcion', 'imagen', 'tipo', 'categoria_id',
+        'empresa_id', 'codigo', 'codigo_barra', 'nombre', 'descripcion', 'imagen', 'tipo', 'es_insumo', 'categoria_id',
         'costo', 'precio', 'tasa_itbis', 'controla_stock',
         'stock', 'stock_minimo', 'activo',
         'tipo_venta', 'unidad_base', 'precio_por_peso', 'margen_ganancia',
@@ -33,6 +33,7 @@ class Producto extends Model
         'tipo' => TipoProducto::class,
         'tasa_itbis' => TasaItbis::class,
         'tipo_venta' => TipoVenta::class,
+        'es_insumo' => 'boolean',
         'controla_stock' => 'boolean',
         'activo' => 'boolean',
         'costo' => 'decimal:2',
@@ -91,6 +92,33 @@ class Producto extends Model
         return $this->presentaciones()->where('es_base', true)->first();
     }
 
+    /** Lo que trae (combo) y de qué está hecho (receta). */
+    public function partes(): HasMany
+    {
+        return $this->hasMany(ProductoComponente::class);
+    }
+
+    public function combo(): HasMany
+    {
+        return $this->partes()->where('tipo', ProductoComponente::COMBO)->orderBy('id');
+    }
+
+    public function receta(): HasMany
+    {
+        return $this->partes()->where('tipo', ProductoComponente::RECETA)->orderBy('id');
+    }
+
+    public function gruposExtras(): BelongsToMany
+    {
+        return $this->belongsToMany(GrupoExtra::class, 'grupo_extra_producto');
+    }
+
+    /** Todo lo que se puede vender: los ingredientes se compran y se gastan, pero no se venden. */
+    public function scopeVendibles(Builder $query): Builder
+    {
+        return $query->where('activo', true)->where('es_insumo', false);
+    }
+
     public function scopeBajoMinimo(Builder $query): Builder
     {
         return $query->where('controla_stock', true)
@@ -110,6 +138,16 @@ class Producto extends Model
     public function scopeActivos(Builder $query): Builder
     {
         return $query->where('activo', true);
+    }
+
+    protected static function booted(): void
+    {
+        // Un combo o un plato con receta no lleva existencia propia (ver ProductoComponente).
+        static::updating(function (self $producto): void {
+            if ($producto->controla_stock && $producto->isDirty('controla_stock') && $producto->partes()->exists()) {
+                $producto->controla_stock = false;
+            }
+        });
     }
 
     public function getActivitylogOptions(): LogOptions

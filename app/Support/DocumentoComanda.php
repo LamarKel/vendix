@@ -22,7 +22,7 @@ final class DocumentoComanda
 
     /**
      * @param  array<int, string>  $datos
-     * @param  array<int, array{cantidad: string, descripcion: string, nota: ?string, importe: ?string}>  $lineas
+     * @param  array<int, array{cantidad: string, descripcion: string, detalle: array<int, string>, nota: ?string, importe: ?string}>  $lineas
      */
     private function __construct(
         public readonly string $tipo,
@@ -90,12 +90,21 @@ final class DocumentoComanda
         ]));
     }
 
-    /** @return array<int, array{cantidad: string, descripcion: string, nota: ?string, importe: ?string}> */
+    /**
+     * `detalle`: lo que trae el combo y los extras. En la cuenta, los extras llevan su precio (ya está
+     * sumado en el importe).
+     *
+     * @return array<int, array{cantidad: string, descripcion: string, detalle: array<int, string>, nota: ?string, importe: ?string}>
+     */
     private static function lineas(Collection $detalles, bool $conPrecio): array
     {
         return $detalles->map(fn (ComandaDetalle $d) => [
             'cantidad' => $d->cantidadTexto(),
             'descripcion' => $d->descripcion,
+            'detalle' => [
+                ...($d->incluye ?? []),
+                ...array_map(fn (array $e) => '+ '.$e['nombre'].($conPrecio && (float) $e['precio'] > 0 ? ' ('.number_format((float) $e['precio'], 2).')' : ''), $d->extras ?? []),
+            ],
             'nota' => $conPrecio ? null : $d->nota,
             'importe' => $conPrecio ? number_format((float) $d->importe(), 2) : null,
         ])->values()->all();

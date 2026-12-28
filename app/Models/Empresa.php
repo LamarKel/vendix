@@ -135,7 +135,13 @@ class Empresa extends Model implements HasName
             $this->modulosCache = $this->modulos()->get()->keyBy(fn (EmpresaModulo $m) => $m->modulo->value);
         }
 
-        return $this->modulosCache->get($modulo->value)?->habilitado ?? true;
+        return $this->modulosCache->get($modulo->value)?->habilitado ?? $modulo->habilitadoSinFila();
+    }
+
+    /** Recetas e inventario de ingredientes: solo lo enciende el super-admin, y solo en restaurantes. */
+    public function controlaIngredientes(): bool
+    {
+        return $this->tieneModulo(Modulo::RESTAURANTE) && $this->tieneModulo(Modulo::RESTAURANTE_INGREDIENTES);
     }
 
     /** Nombre que Filament usa en el switcher/menú de tenant (Empresa no tiene columna "name"). */

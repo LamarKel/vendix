@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use App\Enums\EstadoArqueoCaja;
 use App\Enums\FormaPago;
+use App\Enums\Modulo;
 use App\Enums\OrigenVenta;
 use App\Enums\PerfilEmpresa;
 use App\Enums\TasaItbis;
@@ -18,8 +19,11 @@ use App\Models\Caja;
 use App\Models\Categoria;
 use App\Models\Comanda;
 use App\Models\Empresa;
+use App\Models\EmpresaModulo;
+use App\Models\GrupoExtra;
 use App\Models\Mesa;
 use App\Models\Producto;
+use App\Models\ProductoComponente;
 use App\Models\User;
 use App\Models\Venta;
 use App\Services\ArqueoCajaService;
@@ -32,7 +36,7 @@ use Illuminate\Support\Facades\Hash;
 
 /**
  * Demo de comida rápida con mesas y delivery (informal: sin ITBIS ni comprobante).
- * Salón y terraza, menú con tamaños, 7 días de ventas y cuentas abiertas hoy.
+ * Salón y terraza, menú con tamaños, extras, un combo y recetas, 7 días de ventas y cuentas abiertas hoy.
  *
  *   sail artisan db:seed --class=RestauranteDemoSeeder
  *   Entrar: admin@restaurante.test (PIN 1234) / caja@restaurante.test / mesero@restaurante.test (password123)
@@ -71,6 +75,8 @@ class RestauranteDemoSeeder extends Seeder
             $this->sembrarCuentasAbiertas($empresa, $menu, $mesas, $mesero);
         }
 
+        $this->sembrarExtrasYRecetas($empresa, $menu);
+
         if ($this->command !== null) {
             $this->resumenEmpresa($empresa, self::ESCENARIO_INFORMAL, ['admin@restaurante.test (PIN 1234)', 'caja@restaurante.test', 'mesero@restaurante.test']);
         }
@@ -107,6 +113,75 @@ class RestauranteDemoSeeder extends Seeder
         }
 
         return $productos;
+    }
+
+    /** Extras, un combo y el inventario de ingredientes encendido. Se agrega también a una demo anterior. */
+    private function sembrarExtrasYRecetas(Empresa $empresa, Collection $p): void
+    {
+        if (GrupoExtra::where('empresa_id', $empresa->id)->exists()) {
+            return;
+        }
+
+        EmpresaModulo::updateOrCreate(['empresa_id' => $empresa->id, 'modulo' => Modulo::RESTAURANTE_INGREDIENTES], ['habilitado' => true]);
+
+        $i = collect();
+        // [nombre, unidad, costo, existencia, avisar en]
+        foreach ([
+            'pan' => ['Pan de hamburguesa', 'unidad', 12, 80, 20], 'carne' => ['Carne molida', 'libra', 160, 25, 5],
+            'pollo' => ['Pechuga de pollo', 'libra', 115, 20, 5], 'queso' => ['Queso en lonjas', 'unidad', 8, 120, 30],
+            'tocineta' => ['Tocineta', 'libra', 220, 6, 2], 'papas' => ['Papas para freír', 'libra', 48, 40, 10],
+            'aceite' => ['Aceite', 'galon', 540, 3, 1], 'vaso' => ['Vaso desechable', 'unidad', 4, 200, 50],
+        ] as $clave => [$nombre, $unidad, $costo, $stock, $minimo]) {
+            $i[$clave] = Producto::firstOrCreate(['empresa_id' => $empresa->id, 'codigo' => 'ING-'.str_pad((string) ($i->count() + 1), 4, '0', STR_PAD_LEFT)], [
+                'nombre' => $nombre, 'es_insumo' => true, 'tipo' => TipoProducto::PRODUCTO, 'unidad_base' => $unidad,
+                'tipo_venta' => $unidad === 'unidad' ? TipoVenta::CONTABLE : TipoVenta::PESADO, 'precio' => 0, 'costo' => $costo,
+                'tasa_itbis' => TasaItbis::EXENTO, 'controla_stock' => true, 'stock' => $stock, 'stock_minimo' => $minimo, 'activo' => true,
+            ]);
+        }
+
+        $parte = fn (string $codigo, string $tipo, Producto $de, float $cantidad, string $unidad = 'unidad', array $mas = []) => ProductoComponente::create([
+            'empresa_id' => $empresa->id, 'producto_id' => $p[$codigo]->id, 'tipo' => $tipo, 'componente_id' => $de->id, 'cantidad' => $cantidad, 'unidad' => $unidad, ...$mas,
+        ]);
+
+        foreach ([
+            'HAM-01' => [['pan', 1], ['carne', 6, 'onza'], ['queso', 1]],
+            'HAM-02' => [['pan', 1], ['carne', 12, 'onza'], ['queso', 2]],
+            'HAM-03' => [['pan', 1], ['pollo', 6, 'onza'], ['queso', 1]],
+            'HAM-04' => [['pan', 1], ['carne', 6, 'onza'], ['queso', 1], ['tocineta', 2, 'onza']],
+            'PIC-01' => [['papas', 8, 'onza'], ['aceite', 1, 'onza_liquida']],
+            'BEB-03' => [['vaso', 1]],
+        ] as $codigo => $receta) {
+            foreach ($receta as $r) {
+                $parte($codigo, ProductoComponente::RECETA, $i[$r[0]], $r[1], $r[2] ?? 'unidad');
+            }
+        }
+
+        $extras = GrupoExtra::create(['empresa_id' => $empresa->id, 'nombre' => 'Extras']);
+        $extras->opciones()->createMany([
+            ['nombre' => 'Queso extra', 'precio' => 35, 'producto_id' => $i['queso']->id, 'cantidad' => 1, 'orden' => 1],
+            ['nombre' => 'Tocineta', 'precio' => 60, 'producto_id' => $i['tocineta']->id, 'cantidad' => 2, 'unidad' => 'onza', 'orden' => 2],
+            ['nombre' => 'Carne extra', 'precio' => 110, 'producto_id' => $i['carne']->id, 'cantidad' => 6, 'unidad' => 'onza', 'orden' => 3],
+            ['nombre' => 'Sin cebolla', 'precio' => 0, 'orden' => 4],
+        ]);
+        $termino = GrupoExtra::create(['empresa_id' => $empresa->id, 'nombre' => 'Término de la carne', 'minimo' => 1, 'maximo' => 1]);
+        $termino->opciones()->createMany([['nombre' => 'Término medio', 'orden' => 1], ['nombre' => 'Tres cuartos', 'orden' => 2], ['nombre' => 'Bien cocida', 'orden' => 3]]);
+        $bebida = GrupoExtra::create(['empresa_id' => $empresa->id, 'nombre' => 'Bebida del combo', 'minimo' => 1, 'maximo' => 1]);
+        $bebida->opciones()->createMany([['nombre' => 'Refresco', 'orden' => 1], ['nombre' => 'Agua', 'orden' => 2], ['nombre' => 'Jugo natural', 'precio' => 50, 'orden' => 3]]);
+
+        $combo = Producto::firstOrCreate(['empresa_id' => $empresa->id, 'codigo' => 'COM-01'], [
+            'nombre' => 'Combo clásico', 'categoria_id' => Categoria::firstOrCreate(['empresa_id' => $empresa->id, 'nombre' => 'Combos'], ['activo' => true])->id,
+            'precio' => 425, 'costo' => 0, 'tipo' => TipoProducto::PRODUCTO, 'tipo_venta' => TipoVenta::CONTABLE, 'unidad_base' => 'unidad',
+            'tasa_itbis' => TasaItbis::EXENTO, 'controla_stock' => false, 'stock' => 0, 'activo' => true,
+        ]);
+        $p['COM-01'] = $combo;
+        $parte('COM-01', ProductoComponente::COMBO, $p['HAM-01'], 1);
+        $parte('COM-01', ProductoComponente::COMBO, $p['PIC-01'], 1);
+
+        foreach (['HAM-01', 'HAM-02', 'HAM-03', 'HAM-04', 'COM-01'] as $codigo) {
+            $extras->productos()->attach($p[$codigo]->id);
+        }
+        $termino->productos()->attach([$p['HAM-01']->id, $p['HAM-02']->id, $p['HAM-04']->id]);
+        $bebida->productos()->attach($combo->id);
     }
 
     /** @return Collection<string, Mesa> por nombre */

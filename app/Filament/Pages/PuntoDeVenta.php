@@ -440,7 +440,7 @@ class PuntoDeVenta extends Page
 
         $productos = Producto::query()
             ->where('empresa_id', $this->empresaId())
-            ->where('activo', true)
+            ->vendibles()
             ->where(fn (Builder $q) => $q
                 ->whereLikeSinAcentos('nombre', $texto)
                 ->orWhere('codigo', 'ilike', "%{$texto}%")
@@ -601,7 +601,7 @@ class PuntoDeVenta extends Page
     {
         $producto = Producto::query()
             ->where('empresa_id', $this->empresaId())
-            ->where('activo', true)
+            ->vendibles()
             ->find($productoId);
 
         if ($producto === null || $producto->tipo_venta === TipoVenta::PESADO) {
@@ -645,7 +645,7 @@ class PuntoDeVenta extends Page
     {
         $producto = Producto::query()
             ->where('empresa_id', $this->empresaId())
-            ->where('activo', true)
+            ->vendibles()
             ->where('tipo_venta', TipoVenta::PESADO->value)
             ->find($productoId);
 
@@ -689,7 +689,7 @@ class PuntoDeVenta extends Page
     {
         $producto = Producto::query()
             ->where('empresa_id', $this->empresaId())
-            ->where('activo', true)
+            ->vendibles()
             ->where('tipo_venta', TipoVenta::PESADO->value)
             ->find($productoId);
 
@@ -885,6 +885,12 @@ class PuntoDeVenta extends Page
 
     protected function validarProductoParaVenta(Producto $producto): bool
     {
+        if ($producto->es_insumo) {
+            Notification::make()->title("«{$producto->nombre}» es un ingrediente y no se vende solo")->danger()->send();
+
+            return false;
+        }
+
         if (! $producto->activo) {
             Notification::make()->title("«{$producto->nombre}» está inactivo y no se puede vender")->danger()->send();
 

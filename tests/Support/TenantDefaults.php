@@ -51,6 +51,7 @@ class TenantDefaults
         Descuento::class,
         Caja::class,
         AreaRestaurante::class,
+        \App\Models\GrupoExtra::class,
     ];
 
     private static ?int $empresaId = null;

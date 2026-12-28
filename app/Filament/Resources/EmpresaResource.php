@@ -159,7 +159,8 @@ class EmpresaResource extends Resource
                                 ->components(
                                     $modulos->map(fn (Modulo $modulo) => Toggle::make("modulos.{$modulo->value}")
                                         ->label($modulo->etiqueta())
-                                        ->default(true))->all()
+                                        ->helperText($modulo->ayuda())
+                                        ->default($modulo->habilitadoSinFila()))->all()
                                 ))
                             ->values()
                             ->all(),

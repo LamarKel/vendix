@@ -155,7 +155,7 @@ class RestauranteTest extends TestCase
 
         $primero = DocumentoComanda::cocina($comanda->fresh(), 1);
         $segundo = DocumentoComanda::cocina($comanda->fresh(), 2);
-        $this->assertSame([['cantidad' => '1', 'descripcion' => 'Hamburguesa', 'nota' => 'sin cebolla', 'importe' => null]], $primero->lineas);
+        $this->assertSame([['cantidad' => '1', 'descripcion' => 'Hamburguesa', 'detalle' => [], 'nota' => 'sin cebolla', 'importe' => null]], $primero->lineas);
         $this->assertSame(['Papas'], array_column($segundo->lineas, 'descripcion'));
 
         $bytes = app(ImpresionComandaService::class)->bytes($primero, AnchoPapel::MM80);

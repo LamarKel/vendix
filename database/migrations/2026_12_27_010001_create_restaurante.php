@@ -15,6 +15,8 @@ return new class extends Migration
 {
     public function up(): void
     {
+        $this->apartarRestauranteAnterior();
+
         Schema::create('areas_restaurante', function (Blueprint $t) {
             $t->id();
             $t->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
@@ -102,6 +104,36 @@ return new class extends Migration
             'empresa_id' => $id, 'modulo' => 'restaurante', 'habilitado' => false,
             'created_at' => $ahora, 'updated_at' => $ahora,
         ]));
+    }
+
+    /**
+     * Las bases creadas antes de separar Vendix de facturacion-ecf traen el restaurante viejo, con las
+     * mismas tablas y otras columnas, que Vendix nunca usó. Vacías se quitan; con datos se guardan en
+     * el esquema restaurante_anterior.
+     */
+    private function apartarRestauranteAnterior(): void
+    {
+        // De la hija a la madre.
+        $viejas = array_values(array_filter(['comanda_detalles', 'comandas', 'mesas', 'areas_restaurante'], fn (string $t) => Schema::hasTable($t)));
+
+        if ($viejas === []) {
+            return;
+        }
+
+        // Migración posterior a la separación: aquí sigue trabajando facturacion-ecf.
+        if (DB::table('migrations')->where('migration', '2026_11_26_000000_fechas_a_hora_local')->exists()) {
+            throw new RuntimeException('Esta base es de facturacion-ecf. Vendix necesita su propia base de datos: revisa DB_DATABASE en el .env.');
+        }
+
+        $conDatos = array_filter($viejas, fn (string $t) => DB::table($t)->exists()) !== [];
+
+        if ($conDatos) {
+            DB::statement('CREATE SCHEMA IF NOT EXISTS restaurante_anterior');
+        }
+
+        foreach ($viejas as $tabla) {
+            $conDatos ? DB::statement("ALTER TABLE {$tabla} SET SCHEMA restaurante_anterior") : Schema::drop($tabla);
+        }
     }
 
     public function down(): void

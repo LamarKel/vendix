@@ -80,7 +80,7 @@ class EcfBuilderTest extends TestCase
 
         $this->assertSame('100.00', $totales['MontoGravadoI3']);
         $this->assertSame('0', $totales['ITBIS3']);
-        $this->assertArrayNotHasKey('TotalITBIS3', $totales);
+        $this->assertSame('0.00', $totales['TotalITBIS3']);
 
         $this->assertSame('18.00', $totales['TotalITBIS']);
         $this->assertSame('218.00', $totales['MontoTotal']);
@@ -146,8 +146,8 @@ class EcfBuilderTest extends TestCase
         $idDoc = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc'];
 
         $this->assertSame('1', $idDoc['TipoPago']);
-        $this->assertSame('1', $idDoc['TablaFormasPago']['FormaDetalle'][0]['FormaPago']);
-        $this->assertSame((string) $venta->total, $idDoc['TablaFormasPago']['FormaDetalle'][0]['MontoPago']);
+        $this->assertSame('1', $idDoc['TablaFormasPago']['FormaDePago'][0]['FormaPago']);
+        $this->assertSame((string) $venta->total, $idDoc['TablaFormasPago']['FormaDePago'][0]['MontoPago']);
         $this->assertArrayNotHasKey('FechaLimitePago', $idDoc);
     }
 
@@ -452,7 +452,7 @@ class EcfBuilderTest extends TestCase
             'lineas' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ], $this->empresaDefault)->refresh();
 
-        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDetalle'];
+        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDePago'];
 
         $this->assertCount(1, $formas);
         $this->assertSame('1', $formas[0]['FormaPago']);
@@ -473,7 +473,7 @@ class EcfBuilderTest extends TestCase
             'lineas' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ], $this->empresaDefault)->refresh();
 
-        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDetalle'];
+        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDePago'];
 
         $this->assertCount(1, $formas);
         $this->assertSame('3', $formas[0]['FormaPago']);
@@ -496,7 +496,7 @@ class EcfBuilderTest extends TestCase
             'lineas' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ], $this->empresaDefault)->refresh();
 
-        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDetalle'];
+        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDePago'];
 
         $this->assertCount(2, $formas);
         $this->assertSame('1', $formas[0]['FormaPago']);
@@ -643,10 +643,34 @@ class EcfBuilderTest extends TestCase
             'lineas' => [['producto_id' => $producto->id, 'cantidad' => 1]],
         ], $this->empresaDefault)->refresh();
 
-        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDetalle'];
+        $formas = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc']['TablaFormasPago']['FormaDePago'];
 
         $this->assertCount(1, $formas);
         $this->assertSame('1', $formas[0]['FormaPago']);
         $this->assertSame('118.00', $formas[0]['MontoPago']);
+    }
+
+    /** Mismos campos que los ejemplos V1 del proveedor: total gravado, ITBIS3 en cero y RNC sin guiones. */
+    public function test_totales_y_comprador_como_en_los_ejemplos_del_proveedor(): void
+    {
+        $this->secuencia(TipoComprobante::FACTURA_CREDITO_FISCAL, 'E31');
+        $cliente = Cliente::create(['nombre' => 'Comprador SRL', 'documento' => '1-30-12345-6', 'activo' => true]);
+
+        $venta = app(VentaService::class)->registrar([
+            'tipo_comprobante' => '31', 'cliente_id' => $cliente->id,
+            'lineas' => [
+                ['producto_id' => $this->producto('T-18', TasaItbis::DIECIOCHO)->id, 'cantidad' => 1],
+                ['producto_id' => $this->producto('T-0', TasaItbis::CERO)->id, 'cantidad' => 1],
+                ['producto_id' => $this->producto('T-EX', TasaItbis::EXENTO)->id, 'cantidad' => 1],
+            ],
+        ], $this->empresaDefault)->refresh();
+
+        $encabezado = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado'];
+        $totales = $encabezado['Totales'];
+
+        $this->assertSame('130123456', $encabezado['Comprador']['RNCComprador']);
+        $this->assertSame(bcadd($totales['MontoGravadoI1'], $totales['MontoGravadoI3'], 2), $totales['MontoGravadoTotal']);
+        $this->assertSame('0.00', $totales['TotalITBIS3']);
+        $this->assertSame($totales['MontoTotal'], bcadd(bcadd($totales['MontoGravadoTotal'], $totales['MontoExento'], 2), $totales['TotalITBIS'], 2));
     }
 }

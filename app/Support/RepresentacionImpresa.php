@@ -132,7 +132,7 @@ class RepresentacionImpresa
 
         while ($venta->esElectronica() && ! $venta->estaAnulada() && blank($venta->codigo_seguridad)
             && in_array($venta->estado_fiscal, [EstadoFiscal::PENDIENTE, EstadoFiscal::EN_PROCESO], true)) {
-            $campos = ['codigo_seguridad', 'dgii_url', 'ecf_fecha_firma', 'estado_fiscal', 'ambiente'];
+            $campos = ['ncf', 'codigo_seguridad', 'dgii_url', 'ecf_fecha_firma', 'estado_fiscal', 'ambiente'];
             $ahora = Venta::query()->whereKey($venta->id)->first($campos);
 
             if ($ahora !== null) {

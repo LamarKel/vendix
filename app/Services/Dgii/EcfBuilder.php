@@ -211,7 +211,7 @@ class EcfBuilder
             }
         } elseif ($venta->tipo_comprobante !== TipoComprobante::NOTA_CREDITO) {
             // La Nota de Crédito (34) no lleva formas de pago en el formato de la DGII.
-            $idDoc['TablaFormasPago'] = ['FormaDetalle' => $this->formasDetalle($venta)];
+            $idDoc['TablaFormasPago'] = ['FormaDePago' => $this->formasDetalle($venta)];
         }
 
         return $idDoc;
@@ -244,7 +244,7 @@ class EcfBuilder
         }
 
         return [
-            'RNCComprador' => $cliente->documento,
+            'RNCComprador' => preg_replace('/\D/', '', (string) $cliente->documento),
             'RazonSocialComprador' => $cliente->nombre,
         ];
     }
@@ -263,6 +263,11 @@ class EcfBuilder
     private function totales(Venta $venta): array
     {
         $totales = [];
+        $gravado = bcadd(bcadd((string) $venta->monto_gravado_18, (string) $venta->monto_gravado_16, 2), (string) $venta->monto_gravado_0, 2);
+
+        if ($this->esPositivo($gravado)) {
+            $totales['MontoGravadoTotal'] = $this->monto($gravado);
+        }
 
         if ($this->esPositivo($venta->monto_gravado_18)) {
             $totales['MontoGravadoI1'] = $this->monto($venta->monto_gravado_18);
@@ -279,6 +284,7 @@ class EcfBuilder
         if ($this->esPositivo($venta->monto_gravado_0)) {
             $totales['MontoGravadoI3'] = $this->monto($venta->monto_gravado_0);
             $totales['ITBIS3'] = '0';
+            $totales['TotalITBIS3'] = '0.00';
         }
 
         if ($this->esPositivo((string) $venta->monto_exento)) {

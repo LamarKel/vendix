@@ -5,11 +5,13 @@ namespace App\Services\Dgii;
 use App\Enums\EstadoFiscal;
 use App\Enums\TipoNotificacion;
 use App\Exceptions\EcfInvalidoException;
+use App\Models\SecuenciaNcf;
 use App\Models\Venta;
 use App\Services\NotificacionService;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -50,6 +52,11 @@ class EnvioEcfService
         }
 
         $respuesta = $gateway->enviar($ecf);
+
+        if ($respuesta->datosInvalidos) {
+            return $this->rechazarPorDatosInvalidos($venta, new EcfInvalidoException($respuesta->errorMessage ?? 'El proveedor no aceptó los datos del e-CF.'));
+        }
+
         $this->guardar($venta, $respuesta);
 
         return $respuesta;
@@ -86,9 +93,57 @@ class EnvioEcfService
 
         DB::transaction(function () use ($venta, $respuesta) {
             $venta->update($this->atributosParaGuardar($venta, $respuesta));
+            $this->tomarNumeroDelProveedor($venta, $respuesta);
         });
 
         $this->notificarSiQuedoRechazada($venta, $anterior);
+    }
+
+    /**
+     * El e-NCF válido es el que el proveedor firmó y mandó a la DGII, y él lo asigna de SU secuencia. Si no coincide con
+     * el nuestro (se envió en otro orden), la venta toma el suyo; si lo tenía otra venta que aún no ha salido, se
+     * intercambian. Si esa otra ya salió, no se adivina: queda en el log y con aviso para revisarlo a mano.
+     */
+    private function tomarNumeroDelProveedor(Venta $venta, RespuestaEcf $respuesta): void
+    {
+        $tipo = $venta->tipo_comprobante?->value;
+
+        if (! $respuesta->exito || $respuesta->encf === null || $respuesta->encf === $venta->ncf
+            || ! preg_match("/^E{$tipo}\\d{10}$/", $respuesta->encf)) {
+            return;
+        }
+
+        $nuestro = $venta->ncf;
+        $otra = Venta::query()->where('empresa_id', $venta->empresa_id)->where('ncf', $respuesta->encf)->lockForUpdate()->first();
+
+        if ($otra !== null && $otra->pac_id !== null) {
+            Log::critical('El proveedor de e-CF devolvió un e-NCF que ya tiene otra venta enviada.', [
+                'venta' => $venta->id, 'nuestro' => $nuestro, 'proveedor' => $respuesta->encf, 'otra_venta' => $otra->id,
+            ]);
+            $this->notificaciones->enviar(TipoNotificacion::ECF_RECHAZADO, $venta->empresa, Notification::make()
+                ->title("Revisar e-NCF: {$nuestro}")
+                ->body("El proveedor la emitió como {$respuesta->encf}, un número que ya tiene otra venta. Revisa las secuencias con el proveedor.")
+                ->danger());
+
+            return;
+        }
+
+        if ($otra !== null) {
+            $venta->update(['ncf' => null]);
+            $otra->update(['ncf' => $nuestro]);
+        }
+
+        $venta->update(['ncf' => $respuesta->encf]);
+
+        // Si el proveedor va por delante, nuestro contador lo alcanza: si no, una venta futura chocaría con ese número.
+        $numero = (int) substr($respuesta->encf, 3);
+        SecuenciaNcf::query()
+            ->where('empresa_id', $venta->empresa_id)
+            ->where('tipo_comprobante', $venta->tipo_comprobante)
+            ->where('activa', true)
+            ->where('secuencia_actual', '<=', $numero)
+            ->where('secuencia_hasta', '>=', $numero)
+            ->update(['secuencia_actual' => $numero + 1]);
     }
 
     private function rechazarPorDatosInvalidos(Venta $venta, EcfInvalidoException $e): RespuestaEcf

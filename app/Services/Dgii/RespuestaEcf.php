@@ -26,5 +26,8 @@ final readonly class RespuestaEcf
         public ?string $fechaFirma = null,
         public ?string $errorMessage = null,
         public array $responseJson = [],
+        /** 400/422: el proveedor no lo aceptó por sus datos; reintentar igual no lo arregla. */
+        public bool $datosInvalidos = false,
+        public ?string $montoTotal = null,
     ) {}
 }

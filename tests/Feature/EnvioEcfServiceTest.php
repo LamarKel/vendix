@@ -335,4 +335,51 @@ class EnvioEcfServiceTest extends TestCase
         $this->assertSame(EstadoFiscal::ACEPTADO, $venta->refresh()->estado_fiscal);
         $this->assertSame(['estado' => 'Aceptado'], $venta->ecf_respuesta);
     }
+
+    public function test_datos_no_aceptados_quedan_rechazados_y_se_pueden_corregir(): void
+    {
+        $venta = $this->crearVenta();
+        $this->conGateway(new RespuestaEcf(exito: false, errorMessage: 'RNC inválido', datosInvalidos: true));
+
+        app(EnvioEcfService::class)->enviar($venta);
+
+        $this->assertSame(EstadoFiscal::RECHAZADO, $venta->refresh()->estado_fiscal);
+        $this->assertSame('RNC inválido', $venta->ecf_respuesta['error']);
+        $this->assertTrue(EnviarEcfJob::puedeEnviarse($venta));
+    }
+
+    /** El proveedor numera él: la venta queda con el e-NCF que se firmó, e intercambia con la que aún no ha salido. */
+    public function test_la_venta_toma_el_e_ncf_que_firmo_el_proveedor(): void
+    {
+        $primera = $this->crearVenta();
+        $segunda = app(VentaService::class)->registrar([
+            'tipo_comprobante' => '32', 'lineas' => [['producto_id' => Producto::sole()->id, 'cantidad' => 1]],
+        ], $this->empresaDefault)->refresh();
+        [$n1, $n2] = [$primera->ncf, $segunda->ncf];
+
+        $this->conGateway(new RespuestaEcf(exito: true, pacId: 'b', encf: $n1, estado: 'Aceptado'));
+        app(EnvioEcfService::class)->enviar($segunda);
+        $this->assertSame([$n2, $n1], [$primera->refresh()->ncf, $segunda->refresh()->ncf]);
+
+        // Un número que nadie tiene: se toma tal cual.
+        $this->conGateway(new RespuestaEcf(exito: true, pacId: 'a', encf: 'E320000000077', estado: 'Aceptado'));
+        app(EnvioEcfService::class)->enviar($primera);
+        $this->assertSame('E320000000077', $primera->refresh()->ncf);
+        $this->assertEquals(78, SecuenciaNcf::sole()->secuencia_actual);
+    }
+
+    public function test_no_quita_el_numero_a_una_venta_ya_enviada(): void
+    {
+        $primera = $this->crearVenta();
+        $primera->update(['pac_id' => 'a']);
+        $segunda = app(VentaService::class)->registrar([
+            'tipo_comprobante' => '32', 'lineas' => [['producto_id' => Producto::sole()->id, 'cantidad' => 1]],
+        ], $this->empresaDefault)->refresh();
+        [$n1, $n2] = [$primera->ncf, $segunda->ncf];
+
+        $this->conGateway(new RespuestaEcf(exito: true, pacId: 'b', encf: $n1, estado: 'Aceptado'));
+        app(EnvioEcfService::class)->enviar($segunda);
+
+        $this->assertSame([$n1, $n2], [$primera->refresh()->ncf, $segunda->refresh()->ncf]);
+    }
 }

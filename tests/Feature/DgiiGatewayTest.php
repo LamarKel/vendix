@@ -115,7 +115,7 @@ class DgiiGatewayTest extends TestCase
 
     private function ecf(): array
     {
-        return ['ECF' => ['Encabezado' => ['IdDoc' => ['eNCF' => 'E320000000001']]]];
+        return ['ECF' => ['Encabezado' => ['IdDoc' => ['eNCF' => 'E320000000001'], 'Totales' => ['MontoTotal' => '118.00']]]];
     }
 
     /** Se cortó la respuesta pero el proveedor sí lo recibió: se toma el suyo, no se da por no enviado. */
@@ -124,7 +124,7 @@ class DgiiGatewayTest extends TestCase
         $empresa = $this->empresa(['dgii_ambiente' => AmbienteEcf::TESTECF]);
         Http::fake([
             '*/ecf/send' => Http::response(['error' => 'ya existe'], 409),
-            '*/ecf/by-encf/E320000000001' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'estado' => 'EN_COLA', 'codigoSeguridad' => 'Ab12Cd']),
+            '*/ecf/by-encf/E320000000001' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'requestJson' => json_encode($this->ecf()), 'estado' => 'EN_COLA', 'codigoSeguridad' => 'Ab12Cd']),
         ]);
 
         $respuesta = (new EcfPlatformGateway($empresa))->enviar($this->ecf());
@@ -139,7 +139,7 @@ class DgiiGatewayTest extends TestCase
         $empresa = $this->empresa(['dgii_ambiente' => AmbienteEcf::TESTECF]);
         Http::fake([
             '*/ecf/send' => Http::response(['error' => 'ya existe'], 409),
-            '*/ecf/by-encf/*' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'estado' => 'ERROR_AL_ENVIAR_A_DGII']),
+            '*/ecf/by-encf/*' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'requestJson' => json_encode($this->ecf()), 'estado' => 'ERROR_AL_ENVIAR_A_DGII']),
             '*/ecf/77/reprocesar' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'estado' => 'EN_COLA']),
         ]);
 
@@ -150,14 +150,14 @@ class DgiiGatewayTest extends TestCase
     {
         $empresa = $this->empresa(['dgii_ambiente' => AmbienteEcf::ECF]);
         Http::fake([
-            '*/ecf/send' => Http::response(['error' => 'sin secuencia'], 400),
+            '*/ecf/send' => Http::response(['message' => 'sin servicio'], 503),
             '*/ecf/by-encf/*' => Http::response(['id' => 5, 'encf' => 'E320000000001', 'estado' => 'Aceptado', 'ambiente' => 'TesteCF']),
         ]);
 
         $respuesta = (new EcfPlatformGateway($empresa))->enviar($this->ecf());
 
         $this->assertFalse($respuesta->exito);
-        $this->assertSame('sin secuencia', $respuesta->errorMessage);
+        $this->assertSame('sin servicio', $respuesta->errorMessage);
     }
 
     public function test_consulta_de_rnc_usa_el_parametro_del_proveedor(): void
@@ -167,5 +167,47 @@ class DgiiGatewayTest extends TestCase
         (new EcfPlatformGateway($this->empresa()))->buscarContribuyente('101672919');
 
         Http::assertSent(fn ($r) => str_ends_with($r->url(), '/dgii/rnc?value=101672919'));
+    }
+
+    /** Respuesta copiada de la documentación del proveedor. */
+    public function test_lee_la_respuesta_real_del_proveedor(): void
+    {
+        Http::fake(['*' => Http::response([
+            'id' => 'd3d47071-5782-4325-be7e-106c88ddbf14', 'encf' => 'E310000000015', 'estado' => 'Aceptado', 'trackId' => 'T-1',
+            'codigoSeguridad' => 'cUdYgj', 'ambiente' => 'TesteCF', 'errorMessage' => null, 'requestJson' => '{}',
+            'dgiiUrl' => 'https://ecf.dgii.gov.do/testecf/consultatimbre?rncemisor=1&FechaFirma=27-05-2026%2006:57:03&CodigoSeguridad=cUdYgj',
+            'responseJson' => [['timestamp' => '2026-05-27T10:57:00Z', 'status' => 'DOCUMENTO_FIRMADO']],
+        ])]);
+
+        $r = (new EcfPlatformGateway($this->empresa()))->enviar($this->ecf());
+
+        $this->assertSame('d3d47071-5782-4325-be7e-106c88ddbf14', $r->pacId);
+        $this->assertSame('27-05-2026 06:57:03', $r->fechaFirma);
+        $this->assertSame('DOCUMENTO_FIRMADO', $r->responseJson['eventos'][0]['status']);
+        $this->assertArrayNotHasKey('requestJson', $r->responseJson);
+        $this->assertArrayNotHasKey('error', $r->responseJson);
+    }
+
+    public function test_un_400_trae_el_motivo_y_no_se_da_por_error_de_red(): void
+    {
+        Http::fake(['*' => Http::response(['statusCode' => 400, 'error' => 'Bad Request', 'message' => "The element 'Encabezado' has invalid child", 'documentId' => 'x'], 400)]);
+
+        $r = (new EcfPlatformGateway($this->empresa()))->enviar($this->ecf());
+
+        $this->assertTrue($r->datosInvalidos);
+        $this->assertStringContainsString('Encabezado', $r->errorMessage);
+        Http::assertSentCount(1);
+    }
+
+    public function test_no_toma_el_documento_de_otra_factura_con_el_mismo_numero(): void
+    {
+        $otro = $this->ecf();
+        $otro['ECF']['Encabezado']['Totales']['MontoTotal'] = '999.00';
+        Http::fake([
+            '*/ecf/send' => Http::response([], 500),
+            '*/ecf/by-encf/*' => Http::response(['id' => 9, 'encf' => 'E320000000001', 'estado' => 'Aceptado', 'requestJson' => json_encode($otro)]),
+        ]);
+
+        $this->assertFalse((new EcfPlatformGateway($this->empresa()))->enviar($this->ecf())->exito);
     }
 }

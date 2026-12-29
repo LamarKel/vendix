@@ -469,6 +469,10 @@ Flujo: `VentaService` → `VentaObserver` → `EnviarEcfJob` (cola `ecf`) →
 - Proveedor: IMECF (`https://ecf.imendozasoftware.com/docs`), API V1 con cuerpo en formato DGII. Base URL
   `https://ecf.imendozasoftware.com/api/v1`, `X-API-Key` por empresa. Sus estados en cola (`EN_COLA`...) = EN_PROCESO: se consultan,
   nunca se reenvían. Si un envío falla se busca por e-NCF (`/ecf/by-encf`) antes de darlo por no enviado. Consultar RNC es de su plan Pro.
+- El proveedor asigna el e-NCF de SU secuencia: `EnvioEcfService::tomarNumeroDelProveedor()` deja en la venta el que se firmó. Un 400/422
+  es dato inválido (RECHAZADO sin `pac_id`, se corrige y reenvía), no error de red.
+- Campos según sus ejemplos V1: `TablaFormasPago.FormaDePago`, `MontoGravadoTotal`, `TotalITBIS3`. Propina legal (pendiente): 10 % de la
+  base sin ITBIS, `ImpuestosAdicionales` código 001 en totales y `TablaImpuestoAdicional` por ítem; se suma a `MontoTotal`.
 - `CodigoModificacion` en NC: 1 = anulación total, 3 = corrección de montos (parcial o manual).
 - `ecf_fecha_firma` (datetime, nullable) se extrae de la respuesta del PAC; si no viene y el
   e-CF quedó aceptado, se lee `FechaHoraFirma` del XML firmado. Se muestra en PDF y ticket.

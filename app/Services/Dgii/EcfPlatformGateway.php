@@ -37,7 +37,11 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
     {
         $respuesta = $this->peticion(fn (PendingRequest $cliente) => $cliente->post('/ecf/send', $ecf));
 
-        return $respuesta->exito ? $respuesta : ($this->yaRecibido((string) data_get($ecf, 'ECF.Encabezado.IdDoc.eNCF')) ?? $respuesta);
+        if ($respuesta->exito || $respuesta->datosInvalidos) {
+            return $respuesta;
+        }
+
+        return $this->yaRecibido($ecf) ?? $respuesta;
     }
 
     /**
@@ -45,8 +49,10 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
      * reintento). Se busca por e-NCF para no mandarlo dos veces; si lo tiene y no pudo entregarlo a la DGII, se le pide
      * que lo reprocese con el mismo número. Null = no lo tiene: vale el error original.
      */
-    private function yaRecibido(string $encf): ?RespuestaEcf
+    private function yaRecibido(array $ecf): ?RespuestaEcf
     {
+        $encf = (string) data_get($ecf, 'ECF.Encabezado.IdDoc.eNCF');
+
         if ($encf === '') {
             return null;
         }
@@ -55,6 +61,11 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
 
         // Mismo e-NCF pero de las pruebas (TesteCF) no cuenta como enviado en producción.
         if (! $previo->exito || $previo->pacId === null || $previo->encf !== $encf || $previo->ambiente !== $this->configuracion->dgii_ambiente) {
+            return null;
+        }
+
+        // El proveedor numera por su cuenta: ese e-NCF puede ser de otra factura. Tiene que cuadrar el total.
+        if ($previo->montoTotal === null || bccomp($previo->montoTotal, (string) data_get($ecf, 'ECF.Encabezado.Totales.MontoTotal'), 2) !== 0) {
             return null;
         }
 
@@ -169,7 +180,7 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
 
     private function mapearRespuesta(Response $response): RespuestaEcf
     {
-        $json = $response->json() ?? [];
+        $json = $this->normalizar($response->json() ?? []);
 
         return new RespuestaEcf(
             exito: $response->successful(),
@@ -181,10 +192,58 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
             dgiiUrl: $json['dgiiUrl'] ?? null,
             xmlUrl: $json['xmlUrl'] ?? null,
             ambiente: isset($json['ambiente']) ? AmbienteEcf::tryFrom($json['ambiente']) : $this->configuracion->dgii_ambiente,
-            fechaFirma: $json['fechaFirma'] ?? $this->extraerFechaFirmaDeEventos($json),
+            fechaFirma: $json['fechaFirma'] ?? $this->fechaFirmaDeUrl($json['dgiiUrl'] ?? null) ?? $this->extraerFechaFirmaDeEventos($json),
             errorMessage: $response->successful() ? null : ($json['error'] ?? 'El PAC de DGII rechazó la solicitud.'),
             responseJson: $json,
+            datosInvalidos: in_array($response->status(), [400, 422], true),
+            montoTotal: $this->montoEnviado($response->json('requestJson')),
         );
+    }
+
+    /**
+     * Forma real del proveedor: el historial viene en `responseJson` y el error en `errorMessage` (documento) o `message`
+     * (400). Aquí se dejan como `eventos` y `error`, que es lo que leen la venta y los avisos; `requestJson` no se guarda.
+     */
+    private function normalizar(array $json): array
+    {
+        $eventos = $json['responseJson'] ?? null;
+        $eventos = is_string($eventos) ? json_decode($eventos, true) : $eventos;
+
+        if (is_array($eventos) && ! isset($json['eventos'])) {
+            $json['eventos'] = $eventos;
+        }
+
+        $error = $json['error'] ?? null;
+
+        // En los errores HTTP `error` es genérico ("Bad Request"); el motivo está en `message`.
+        foreach ([$json['errorMessage'] ?? null, $json['message'] ?? null] as $detalle) {
+            if (filled($detalle)) {
+                $error = is_array($detalle) ? implode('. ', array_filter($detalle, 'is_string')) : (string) $detalle;
+                break;
+            }
+        }
+
+        unset($json['responseJson'], $json['requestJson'], $json['error']);
+
+        return filled($error) ? $json + ['error' => $error] : $json;
+    }
+
+    /** Total del documento que el proveedor tiene guardado (`requestJson`, texto o arreglo). */
+    private function montoEnviado(mixed $enviado): ?string
+    {
+        $enviado = is_string($enviado) ? json_decode($enviado, true) : $enviado;
+        $monto = data_get($enviado, 'ECF.Encabezado.Totales.MontoTotal');
+
+        return is_numeric($monto) ? (string) $monto : null;
+    }
+
+    /** La fecha exacta de la firma va en el enlace del timbre; la hora del evento puede diferir en segundos. */
+    private function fechaFirmaDeUrl(?string $url): ?string
+    {
+        parse_str((string) parse_url((string) $url, PHP_URL_QUERY), $parametros);
+        $fecha = array_change_key_case($parametros)['fechafirma'] ?? '';
+
+        return is_string($fecha) && preg_match('/^\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2}$/', $fecha) ? $fecha : null;
     }
 
     private function extraerFechaFirmaDeEventos(array $json): ?string

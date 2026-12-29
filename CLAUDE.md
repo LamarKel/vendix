@@ -260,6 +260,8 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
 - Cocina: cada `enviar()` numera un envío (`comanda_detalles.envio`) y se imprime solo lo nuevo. Lo
   enviado no se borra: `anularLinea()` exige `comandas.anular` y motivo, guarda quién y sale un aviso.
   Envío 0 = línea que no va a cocina (cargo `ENVIO` del delivery).
+- Tablet: el cobro es una pantalla propia (`partials/mesas-cobro.blade.php`, `cobroMesa()` en `mesas.blade.php`) con números en
+  pantalla, porque el teclado de Android tapa media tablet acostada. Un monto nuevo ahí va con esas teclas, no con un `input`.
 - `cobrar()` exige caja abierta, envía lo pendiente, registra la venta (`OrigenVenta::RESTAURANTE`) y
   liga el delivery al motorista en la misma transacción. Efectivo, tarjeta y vuelto los valida el service.
 - Papeles: `App\Support\DocumentoComanda` (cocina, anulación, cuenta) es la única fuente para térmica

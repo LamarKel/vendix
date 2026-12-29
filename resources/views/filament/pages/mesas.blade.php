@@ -112,6 +112,19 @@
     .ms-op { display: flex; justify-content: space-between; align-items: center; gap: .6rem; min-height: 48px; padding: .4rem .8rem; border: 1px solid #C6CCD3; border-radius: 6px; text-align: left; }
     .ms-op[aria-checked="true"] { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); background: #EFF6F3; font-weight: 600; }
 
+    /* Cobro */
+    .ms-cobro { width: min(880px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); max-height: 100%; background: #fff; border-radius: 10px; overflow: hidden; }
+    .ms-cobro > div { display: flex; flex-direction: column; gap: .7rem; padding: 1rem 1.1rem; min-height: 0; overflow-y: auto; }
+    .ms-cobro > div + div { background: #F4F6F7; border-left: 1px solid var(--linea); }
+    .ms-cobro label { display: grid; gap: .25rem; font-size: .84rem; color: var(--gris); } .ms-cobro .ms-campo, .ms-cobro .ms-btn { min-height: 44px; }
+    .ms-monto { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .35rem .9rem; min-height: 52px; border: 1px solid #C6CCD3; border-radius: 6px; background: #fff; text-align: left; }
+    .ms-monto b { font-family: Manrope, Inter, sans-serif; font-size: 1.45rem; } .ms-monto[aria-pressed="true"] { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); }
+    .ms-teclas { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(44px, 1fr); gap: .4rem; }
+    .ms-teclas button { background: #fff; border: 1px solid #D3D8DD; border-radius: 6px; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; } .ms-teclas button:active { background: #E3E8EA; }
+    .ms-teclas .ms-bill { font-size: .95rem; color: var(--verde); }
+    .ms-formas { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } .ms-formas .ms-op { justify-content: center; }
+    @media (max-height: 560px) { .ms-elige:has(.ms-cobro) { padding: .4rem; } .ms-cobro > div { gap: .45rem; padding: .7rem .9rem; } .ms-teclas { grid-auto-rows: minmax(38px, 1fr); } .ms-monto { min-height: 44px; } }
+
     /* Para llevar y delivery */
     .ms-lista { flex: 1; overflow: auto; padding: 1rem; } .ms-lista table { width: 100%; max-width: 1000px; margin: 0 auto; background: #fff; border: 1px solid var(--linea); border-collapse: collapse; }
     .ms-lista th { text-align: left; font-size: .8rem; font-weight: 600; color: var(--gris); } .ms-lista :is(th, td) { padding: .75rem .9rem; border-bottom: 1px solid #EEF0F2; }
@@ -135,12 +148,55 @@
       .ms-menu { border: 0; } .ms-prods { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); padding: .75rem; gap: .6rem; }
       .ms-cuerpo.ms-con-menu { flex-direction: column; }
       .ms-con-menu .ms-panel { width: 100%; } .ms-con-menu:not(.ms-viendo) .ms-panel { display: none; } .ms-con-menu.ms-viendo .ms-menu { display: none; } .ms-con-menu.ms-viendo .ms-panel { flex: 1; }
+      .ms-cobro { overflow-y: auto; } @media (max-width: 640px) { .ms-cobro { grid-template-columns: 1fr; } .ms-cobro > div { overflow: visible; } .ms-cobro > div + div { border-left: 0; } }
       .ms-ver { display: block; margin: .6rem .75rem; min-height: 48px; }
       .ms-edit .ms-cuerpo { flex-direction: column; } .ms-lado { width: 100%; max-height: 42dvh; border-left: 0; border-top: 1px solid var(--linea); }
     }
   </style>
 
   <script>
+    // Tablet: al salir el teclado, la página se achica en vez de quedar tapada (Chrome en Android).
+    document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1, interactive-widget=resizes-content');
+
+    // Cobro: el monto se teclea en pantalla (o con un teclado físico). El servidor vuelve a calcular todo.
+    window.cobroMesa ??= (d) => ({
+      total: d.total, forma: 'efectivo', campo: 'efectivo', efectivo: '', tarjeta: '', comprobante: d.comprobante,
+      cliente: null, buscando: false, texto: '', clientes: [], turno: '', cobraMotorista: true, enviando: false, puesto: false,
+      n(v) { return Math.round((parseFloat(v) || 0) * 100) / 100; },
+      dinero(v) { return 'RD$ ' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+      get conMonto() { return ['efectivo', 'mixto'].includes(this.forma); },
+      get dif() { return this.n(this.n(this.efectivo) + (this.forma === 'mixto' ? this.n(this.tarjeta) : 0) - this.total); },
+      get listo() { return ! this.conMonto || (this.dif >= 0 && (this.forma !== 'mixto' || (this.n(this.tarjeta) > 0 && this.n(this.tarjeta) <= this.total))); },
+      elegir(f) { this.forma = f; this.campo = f === 'mixto' ? 'tarjeta' : 'efectivo'; this.efectivo = this.tarjeta = ''; },
+      tecla(t) {
+        // Después de un billete o de Exacto, un número empieza de nuevo.
+        let v = this.puesto ? '' : this[this.campo];
+        this.puesto = false;
+        if (t === 'borrar') v = v.slice(0, -1);
+        else if (t === '.') v = v.includes('.') ? v : (v || '0') + '.';
+        else if (/^\d+$/.test(t) && ! /\.\d\d$/.test(v) && v.length < 9) v = v === '0' ? t : v + t;
+        this[this.campo] = v;
+      },
+      poner(v) { this[this.campo] = String(v); this.puesto = true; },
+      exacto() { const otro = this.forma === 'mixto' ? this.n(this[this.campo === 'efectivo' ? 'tarjeta' : 'efectivo']) : 0; this.poner(Math.max(0, this.n(this.total - otro))); },
+      teclado(e) {
+        if (this.buscando || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (e.key === 'Enter') { e.preventDefault(); this.cobrar(); }
+        else if (! this.conMonto) return;
+        else if (/^[0-9.]$/.test(e.key)) this.tecla(e.key);
+        else if (e.key === 'Backspace') this.tecla('borrar');
+      },
+      async buscar() { this.clientes = await this.$wire.buscarClientes(this.texto); },
+      async cobrar() {
+        if (! this.listo || this.enviando) return;
+        this.enviando = true;
+        try {
+          await this.$wire.cobrar({ forma_pago: this.forma, efectivo: this.efectivo, tarjeta: this.tarjeta, comprobante: this.comprobante,
+            cliente_id: this.cliente?.id ?? null, turno_id: this.turno, cobra_motorista: this.turno !== '' && this.cobraMotorista });
+        } finally { this.enviando = false; }
+      },
+    });
+
     // Editor del plano. Se define aquí (carga inicial de la página) porque Livewire no ejecuta scripts insertados después.
     window.planoEditor ??= (datos) => ({
       W: {{ \App\Models\Mesa::PLANO_ANCHO }}, H: {{ \App\Models\Mesa::PLANO_ALTO }},
@@ -379,8 +435,9 @@
         </div>
       @endif
       @if ($comanda || $libre)
-        <div class="ms-velo" wire:click="cerrarCuenta" x-on:keydown.escape.window="if (! document.querySelector('.fi-modal-open')) $wire.cerrarCuenta()"></div>
+        <div class="ms-velo" wire:click="cerrarCuenta" x-on:keydown.escape.window="if (! $wire.cobrando && ! document.querySelector('.fi-modal-open')) $wire.cerrarCuenta()"></div>
         @include('filament.pages.partials.mesas-cuenta', ['cajon' => true])
+        @if ($cobrando && $comanda)@include('filament.pages.partials.mesas-cobro')@endif
       @endif
     </div>
   @endif

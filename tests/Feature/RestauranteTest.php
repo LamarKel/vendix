@@ -9,6 +9,7 @@ use App\Enums\EstadoComanda;
 use App\Enums\EstadoVenta;
 use App\Enums\FormaPago;
 use App\Enums\Modulo;
+use App\Enums\ModuloImpresion;
 use App\Enums\OrigenVenta;
 use App\Enums\PerfilEmpresa;
 use App\Enums\TasaItbis;
@@ -20,6 +21,7 @@ use App\Filament\Resources\AreaRestauranteResource\Pages\CreateAreaRestaurante;
 use App\Filament\Resources\AreaRestauranteResource\Pages\EditAreaRestaurante;
 use App\Filament\Resources\EmpresaResource\Pages\CreateEmpresa;
 use App\Models\AreaRestaurante;
+use App\Models\Cliente;
 use App\Models\Comanda;
 use App\Models\Empresa;
 use App\Models\Impresora;
@@ -30,14 +32,18 @@ use App\Models\User;
 use App\Models\Venta;
 use App\Services\ArqueoCajaService;
 use App\Services\ComandaService;
+use App\Services\DeliveryService;
 use App\Services\Impresion\ImpresionComandaService;
 use App\Services\ModulosEmpresaService;
+use App\Services\PlanoService;
 use App\Services\RolesEmpresaService;
 use App\Support\ComprobanteVenta;
 use App\Support\DocumentoComanda;
 use Database\Seeders\RestauranteDemoSeeder;
 use Database\Seeders\RolePermissionSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use RuntimeException;
@@ -128,7 +134,7 @@ class RestauranteTest extends TestCase
         }
 
         // Y la base lo impide aunque alguien se salte el servicio.
-        $this->expectException(\Illuminate\Database\UniqueConstraintViolationException::class);
+        $this->expectException(UniqueConstraintViolationException::class);
         Comanda::create(['empresa_id' => $this->empresa->id, 'numero' => 99, 'tipo' => TipoComanda::MESA, 'mesa_id' => $this->mesa->id, 'mesero_id' => $this->mesero->id]);
     }
 
@@ -393,7 +399,7 @@ class RestauranteTest extends TestCase
         $this->abrirCaja();
         $motorista = User::factory()->create(['empresa_id' => $this->empresa->id, 'es_motorista' => true]);
         $arqueo = app(ArqueoCajaService::class)->arqueoAbiertoDe($this->admin->id, $this->empresa);
-        $turno = app(\App\Services\DeliveryService::class)->abrirTurno($this->empresa, $arqueo, $this->admin, $motorista->id, '100');
+        $turno = app(DeliveryService::class)->abrirTurno($this->empresa, $arqueo, $this->admin, $motorista->id, '100');
 
         $orden = $this->servicio->abrirOrden($this->empresa, TipoComanda::DELIVERY, $this->mesero, ['cliente_nombre' => 'Luis', 'direccion' => 'Calle 5 #10', 'telefono' => '809-555-1111']);
         $this->servicio->agregar($this->empresa, $orden->id, $this->mesero, $this->plato->id);
@@ -452,13 +458,36 @@ class RestauranteTest extends TestCase
         $this->get(route('comandas.imprimir', [$comanda, 'cocina', 'envio' => 1]))->assertOk()->assertSee('Hamburguesa');
         $this->get(route('comandas.imprimir', [$comanda, 'cuenta']))->assertOk()->assertSee('118.00');
 
-        $pantalla->callAction('cobrar', $this->pago(['efectivo' => '50']))->assertSet('comandaId', $comanda->id);
+        $pantalla->call('abrirCobro')->assertSet('cobrando', true)->assertSee('Efectivo recibido')
+            ->call('cobrar', $this->pago(['efectivo' => '50']))->assertSet('comandaId', $comanda->id)->assertSet('cobrando', true)
+            // Lo que se cambie desde el navegador no cuela.
+            ->call('cobrar', $this->pago(['comprobante' => 'E99']))->call('cobrar', $this->pago(['efectivo' => ['x'], 'forma_pago' => ['y']]))
+            ->call('cobrar', $this->pago(['cliente_id' => 999999]));
         $this->assertSame(0, Venta::count());
 
-        // El formulario se queda abierto para corregir el monto.
-        $pantalla->setActionData(['efectivo' => '200'])->callMountedAction()->assertSet('comandaId', null)->assertDispatched('abrir-ticket');
+        // La pantalla se queda abierta para corregir el monto.
+        $pantalla->call('cobrar', $this->pago(['efectivo' => '200']))->assertSet('comandaId', null)->assertDispatched('abrir-ticket');
         $this->assertSame(EstadoVenta::EMITIDA, Venta::sole()->estado);
         $this->assertSame(EstadoComanda::COBRADA, $comanda->fresh()->estado);
+    }
+
+    public function test_buscar_cliente_y_abrir_el_cobro_respetan_permiso_y_empresa(): void
+    {
+        $mia = Cliente::create(['empresa_id' => $this->empresa->id, 'nombre' => 'Zapata Propia', 'activo' => true]);
+        Cliente::create(['empresa_id' => Empresa::factory()->create()->id, 'nombre' => 'Zapata Ajena', 'activo' => true]);
+        $this->abrirConPlatos();
+
+        // Sin caja abierta no hay cobro.
+        $pantalla = Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)->call('abrirCobro')->assertSet('cobrando', false);
+        $this->abrirCaja();
+        $pantalla->call('abrirCobro')->assertSet('cobrando', true);
+        $this->assertSame([$mia->id], array_column($pantalla->instance()->buscarClientes('Zapata'), 'id'));
+
+        $this->actingAs($this->mesero);
+        $mesero = Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)->call('abrirCobro')->assertSet('cobrando', false);
+        $this->assertSame([], $mesero->instance()->buscarClientes('Zapata'));
+        $mesero->call('cobrar', $this->pago());
+        $this->assertSame(0, Venta::count());
     }
 
     public function test_formularios_de_la_pantalla(): void
@@ -474,7 +503,7 @@ class RestauranteTest extends TestCase
         $this->servicio->enviar($this->empresa, $comanda->id, $this->mesero);
         $pantalla->call('verZona', (string) $this->mesa->area_restaurante_id)->call('tocarMesa', $this->mesa->id)
             ->callAction('mover', ['mesa_id' => $dos->id])->assertHasNoActionErrors()
-            ->callAction(\Filament\Actions\Testing\TestAction::make('anularLinea')->arguments(['linea' => $comanda->detalles->first()->id]), ['motivo' => 'frío'])
+            ->callAction(TestAction::make('anularLinea')->arguments(['linea' => $comanda->detalles->first()->id]), ['motivo' => 'frío'])
             ->assertHasNoActionErrors();
         $this->assertTrue($comanda->detalles()->first()->anulado());
         $this->assertSame($dos->id, $comanda->fresh()->mesa_id);
@@ -486,7 +515,7 @@ class RestauranteTest extends TestCase
     public function test_una_sola_impresora_sirve_para_cocina_y_caja(): void
     {
         $caja = Impresora::create(['empresa_id' => $this->empresa->id, 'nombre' => 'Caja', 'tipo_conexion' => TipoConexionImpresora::AGENTE, 'ancho_papel' => AnchoPapel::MM80,
-            'modulo' => \App\Enums\ModuloImpresion::FACTURACION, 'predeterminada' => true, 'activa' => true]);
+            'modulo' => ModuloImpresion::FACTURACION, 'predeterminada' => true, 'activa' => true]);
         $impresion = app(ImpresionComandaService::class);
         $this->assertTrue($impresion->impresora($this->empresa, $this->admin, DocumentoComanda::COCINA)->is($caja));
 
@@ -495,7 +524,7 @@ class RestauranteTest extends TestCase
             ->assertDispatched('imprimir-agente', fn (string $e, array $d) => str_contains(base64_decode($d['datos']), 'Hamburguesa'));
 
         $cocina = Impresora::create(['empresa_id' => $this->empresa->id, 'nombre' => 'Cocina', 'tipo_conexion' => TipoConexionImpresora::AGENTE, 'ancho_papel' => AnchoPapel::MM80,
-            'modulo' => \App\Enums\ModuloImpresion::COCINA, 'predeterminada' => true, 'activa' => true]);
+            'modulo' => ModuloImpresion::COCINA, 'predeterminada' => true, 'activa' => true]);
         $this->assertTrue($impresion->impresora($this->empresa, $this->admin, DocumentoComanda::COCINA)->is($cocina));
         $this->assertTrue($impresion->impresora($this->empresa, $this->admin, DocumentoComanda::CUENTA)->is($caja));
     }
@@ -543,7 +572,7 @@ class RestauranteTest extends TestCase
         $this->assertSame($this->empresa->id, Mesa::where('nombre', 'VIP')->sole()->empresa_id);
 
         // Con historial se desactiva, y su nombre queda libre para otra mesa.
-        $plano = app(\App\Services\PlanoService::class);
+        $plano = app(PlanoService::class);
         $plano->guardar($this->empresa, $this->mesa->area_restaurante_id, $this->admin, [$this->pieza($uno), ['nombre' => '1']], []);
         $this->assertFalse($dos->fresh()->activa);
         $this->assertSame(2, Mesa::where('nombre', '1')->count());
@@ -551,7 +580,7 @@ class RestauranteTest extends TestCase
 
     public function test_el_plano_rechaza_lo_que_no_debe(): void
     {
-        $plano = app(\App\Services\PlanoService::class);
+        $plano = app(PlanoService::class);
         $areaId = $this->mesa->area_restaurante_id;
         $ajena = Empresa::factory()->create();
         $mesaAjena = $this->crearMesa(AreaRestaurante::create(['empresa_id' => $ajena->id, 'nombre' => 'Salón']), '7');

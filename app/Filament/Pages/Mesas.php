@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
-use App\Enums\FormaPago;
 use App\Enums\ModoImpresionPos;
-use App\Enums\ModuloImpresion;
 use App\Enums\Modulo;
+use App\Enums\ModuloImpresion;
 use App\Enums\TipoComanda;
 use App\Enums\TipoVenta;
 use App\Filament\Concerns\RestringidoPorModulo;
-use App\Models\ArqueoCaja;
 use App\Models\AreaRestaurante;
+use App\Models\ArqueoCaja;
 use App\Models\Categoria;
 use App\Models\Cliente;
 use App\Models\Comanda;
@@ -47,6 +46,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 use Throwable;
 use UnitEnum;
 
@@ -90,6 +90,8 @@ class Mesas extends Page
     public bool $agregando = false;
 
     public bool $editando = false;
+
+    public bool $cobrando = false;
 
     /** Plato tocado que tiene extras: se elige antes de agregarlo. @var array{producto: int, presentacion: ?int}|null */
     public ?array $eligiendo = null;
@@ -275,7 +277,7 @@ class Mesas extends Page
 
     private function soltar(): void
     {
-        $this->editando = false;
+        $this->editando = $this->cobrando = false;
         $this->comandaId = $this->mesaId = null;
         $this->verMenu(false);
     }
@@ -605,77 +607,86 @@ class Mesas extends Page
             });
     }
 
-    public function cobrarAction(): Action
+    // ---------------------------------------------------------------- Cobro
+
+    /** Pantalla de cobro con sus propios números: en una tablet el teclado del sistema tapa media pantalla. */
+    public function puedeCobrar(): bool
     {
-        $efectivo = fn (Get $get): bool => FormaPago::tryFrom((string) $get('forma_pago'))?->incluyeEfectivo() ?? false;
-        $mixto = fn (Get $get): bool => $get('forma_pago') === FormaPago::MIXTO->value;
-        $total = fn (): float => (float) ($this->comanda()?->total ?? 0);
-        $esDelivery = fn (): bool => $this->comanda()?->tipo === TipoComanda::DELIVERY;
+        return $this->puede('comandas.cobrar') && $this->arqueo() !== null;
+    }
 
-        return Action::make('cobrar')
-            ->label('Cobrar')
-            ->color('primary')
-            ->extraAttributes(['class' => 'w-full'])
-            ->visible(fn (): bool => $this->puede('comandas.cobrar') && $this->arqueo() !== null)
-            ->modalHeading(fn (): string => 'Cobrar '.$this->comanda()?->titulo())
-            ->modalDescription(fn (): string => 'Total: RD$ '.number_format($total(), 2))
-            ->modalWidth(Width::Medium)
-            ->modalSubmitActionLabel('Cobrar')
-            ->schema([
-                Select::make('forma_pago')->label('Forma de pago')->required()->live()->native(false)->selectablePlaceholder(false)
-                    ->options(collect(FormaPago::cases())->mapWithKeys(fn (FormaPago $f) => [$f->value => $f->etiqueta()]))
-                    ->default(FormaPago::EFECTIVO->value),
-                TextInput::make('tarjeta')->label('En tarjeta')->prefix('RD$')->numeric()->minValue(0)->required()
-                    ->live(onBlur: true)->visible($mixto),
-                TextInput::make('efectivo')->label('Efectivo recibido')->prefix('RD$')->numeric()->minValue(0)->required()
-                    ->live(debounce: 400)->visible($efectivo)
-                    ->helperText(function (Get $get) use ($total, $mixto): ?string {
-                        if (! is_numeric($get('efectivo'))) {
-                            return null;
-                        }
-                        $dif = (float) $get('efectivo') + ($mixto($get) ? (float) $get('tarjeta') : 0) - $total();
+    public function abrirCobro(): void
+    {
+        $this->cobrando = $this->puedeCobrar() && $this->comanda() !== null;
+    }
 
-                        return ($dif < 0 ? 'Faltan RD$ ' : 'Devuelta: RD$ ').number_format(abs($dif), 2);
-                    }),
-                Select::make('comprobante')->label('Comprobante')->native(false)
-                    ->options(fn (): array => ComprobanteVenta::opciones($this->empresa()))
-                    ->default(fn (): ?string => ComprobanteVenta::porDefecto($this->empresa()))
-                    ->selectablePlaceholder(false),
-                Select::make('cliente_id')->label('Cliente')->placeholder('Al portador')->searchable()
-                    ->helperText('Solo hace falta para factura de crédito fiscal.')
-                    ->getSearchResultsUsing(fn (string $search): array => Cliente::query()
-                        ->where('empresa_id', $this->empresa()->id)->where('activo', true)
-                        ->where(fn (Builder $q) => $q->whereLikeSinAcentos('nombre', $search)
-                            ->orWhere('documento', 'ilike', '%'.addcslashes($search, '%_\\').'%'))
-                        ->orderBy('nombre')->limit(20)->pluck('nombre', 'id')->all())
-                    ->getOptionLabelUsing(fn ($value): ?string => Cliente::where('empresa_id', $this->empresa()->id)->find($value)?->nombre),
-                Select::make('turno_id')->label('Motorista')->native(false)->visible($esDelivery)
-                    ->placeholder('Sin motorista asignado')
-                    ->helperText('Salen los que tienen el delivery abierto en Ventas, Delivery.')
-                    ->options(fn (): array => TurnoDelivery::query()->where('empresa_id', $this->empresa()->id)->where('estado', 'abierto')
-                        ->with('motorista:id,name')->orderBy('abierto_en')->get()
-                        ->mapWithKeys(fn (TurnoDelivery $t) => [$t->id => $t->motorista?->name])->all())
-                    ->live(),
-                Toggle::make('cobra_motorista')->label('El motorista cobra al entregar')->default(true)
-                    ->visible(fn (Get $get): bool => $esDelivery() && filled($get('turno_id'))),
-            ])
-            ->action(function (array $data): void {
-                $comanda = $this->comanda();
-                $r = $this->intentar(fn (ComandaService $s) => $s->cobrar($this->empresa(), (int) $this->comandaId, auth()->user(), $data), detener: true);
-                $this->soltar();
+    /** @return array{comprobantes: array<string, string>, comprobante: ?string, motoristas: array<int, string>} */
+    public function datosCobro(Comanda $comanda): array
+    {
+        return [
+            'comprobantes' => ComprobanteVenta::opciones($this->empresa()),
+            'comprobante' => ComprobanteVenta::porDefecto($this->empresa()),
+            'motoristas' => $comanda->tipo !== TipoComanda::DELIVERY ? [] : TurnoDelivery::query()
+                ->where('empresa_id', $this->empresa()->id)->where('estado', 'abierto')
+                ->with('motorista:id,name')->orderBy('abierto_en')->get()
+                ->mapWithKeys(fn (TurnoDelivery $t) => [$t->id => $t->motorista?->name])->all(),
+        ];
+    }
 
-                if ($r['envio'] !== null) {
-                    $this->imprimirCocina($comanda->refresh(), $r['envio']);
-                }
+    /** @return array<int, array{id: int, nombre: string, documento: ?string}> */
+    public function buscarClientes(string $texto): array
+    {
+        $texto = trim($texto);
 
-                $venta = $r['venta'];
-                $previsualizar = ($this->arqueo()?->caja?->modo_impresion_pos ?? $this->empresa()->config()->modo_impresion_pos) === ModoImpresionPos::PREVISUALIZAR;
-                $impresion = app(ImpresionService::class);
-                $this->despachar(
-                    $impresion->imprimirTicket($venta, $previsualizar ? null : $impresion->resolverImpresora(ModuloImpresion::FACTURACION, auth()->user())),
-                    'Factura '.$venta->referencia().' cobrada'.((float) $venta->vuelto > 0 ? '. Devuelta: RD$ '.number_format((float) $venta->vuelto, 2) : ''),
-                );
-            });
+        if (! $this->puede('comandas.cobrar') || mb_strlen($texto) < 2) {
+            return [];
+        }
+
+        return Cliente::query()
+            ->where('empresa_id', $this->empresa()->id)->where('activo', true)
+            ->where(fn (Builder $q) => $q->whereLikeSinAcentos('nombre', $texto)
+                ->orWhere('documento', 'ilike', '%'.addcslashes($texto, '%_\\').'%'))
+            ->orderBy('nombre')->limit(20)->get(['id', 'nombre', 'documento'])
+            ->map(fn (Cliente $c) => $c->only(['id', 'nombre', 'documento']))->all();
+    }
+
+    /** @param array<string, mixed> $pago viene del navegador: ComandaService y VentaService validan montos, cliente y motorista */
+    public function cobrar(array $pago): void
+    {
+        $comanda = $this->comanda();
+        $dato = fn (string $clave): ?string => is_scalar($pago[$clave] ?? null) && $pago[$clave] !== '' ? (string) $pago[$clave] : null;
+        $comprobante = $dato('comprobante');
+
+        $r = $comanda === null ? null : $this->intentar(function (ComandaService $s) use ($pago, $dato, $comprobante): array {
+            if ($comprobante !== null && ! array_key_exists($comprobante, ComprobanteVenta::opciones($this->empresa()))) {
+                throw new RuntimeException('Ese comprobante ya no está disponible. Elige otro.');
+            }
+
+            return $s->cobrar($this->empresa(), (int) $this->comandaId, auth()->user(), [
+                'forma_pago' => (string) $dato('forma_pago'), 'efectivo' => $dato('efectivo'), 'tarjeta' => $dato('tarjeta'),
+                'comprobante' => $comprobante, 'cliente_id' => $dato('cliente_id') === null ? null : (int) $dato('cliente_id'),
+                'turno_id' => $dato('turno_id') === null ? null : (int) $dato('turno_id'),
+                'cobra_motorista' => (bool) ($pago['cobra_motorista'] ?? false),
+            ]);
+        });
+
+        if ($r === null) {
+            return;
+        }
+
+        $this->soltar();
+
+        if ($r['envio'] !== null) {
+            $this->imprimirCocina($comanda->refresh(), $r['envio']);
+        }
+
+        $venta = $r['venta'];
+        $previsualizar = ($this->arqueo()?->caja?->modo_impresion_pos ?? $this->empresa()->config()->modo_impresion_pos) === ModoImpresionPos::PREVISUALIZAR;
+        $impresion = app(ImpresionService::class);
+        $this->despachar(
+            $impresion->imprimirTicket($venta, $previsualizar ? null : $impresion->resolverImpresora(ModuloImpresion::FACTURACION, auth()->user())),
+            'Factura '.$venta->referencia().' cobrada'.((float) $venta->vuelto > 0 ? '. Devuelta: RD$ '.number_format((float) $venta->vuelto, 2) : ''),
+        );
     }
 
     // ---------------------------------------------------------------- Ayudas

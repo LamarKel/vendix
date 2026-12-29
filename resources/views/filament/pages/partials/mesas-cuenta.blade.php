@@ -21,7 +21,8 @@
     @php
       $vivas = $comanda->detalles->whereNull('anulado_en');
       $nuevas = $vivas->whereNull('envio');
-      $enviadas = $comanda->detalles->whereNotNull('envio');
+      $enviadas = $comanda->detalles->whereNotNull('envio')->sortBy([['cuenta', 'asc'], ['id', 'asc']]);
+      $partes = $comanda->dividida() ? $this->totalesPorCuenta($comanda) : [];
     @endphp
     <div class="ms-lineas">
       @if ($comanda->detalles->isEmpty())<p class="ms-vacio">Todavía no hay artículos.</p>@endif
@@ -46,6 +47,7 @@
           <div class="ms-linea" wire:key="d-{{ $d->id }}">
             <div class="ms-fila {{ $d->anulado() ? 'ms-anulada' : '' }}"><span>{{ $d->cantidadTexto() }} x {{ $d->descripcion }}</span><span class="ms-num">{{ number_format((float) $d->importe(), 2) }}</span></div>
             @include('filament.pages.partials.mesas-detalle')
+            @if ($partes && ! $d->anulado())<div class="ms-parte">Cuenta {{ $d->cuenta }}</div>@endif
             @if ($d->anulado() || $d->nota)<div class="ms-gris" style="font-size:.82rem">{{ $d->anulado() ? 'Anulado: '.$d->motivo_anulacion : $d->nota }}</div>@endif
             @if ($cajon && ! $d->anulado() && $this->puede('comandas.anular'))
               <button type="button" class="ms-btn" style="min-height:34px;margin-top:.4rem;color:#B42318" x-cloak x-show="anulando" wire:click="mountAction('anularLinea', { linea: {{ $d->id }} })">Anular este artículo</button>
@@ -61,14 +63,32 @@
         <button type="button" class="ms-btn ms-btn-p" wire:click="enviar" wire:loading.attr="disabled" wire:target="enviar">Enviar comanda</button>
       @endif
       @if ($cajon)
-        @php $cobra = $vivas->isNotEmpty() && $this->puede('comandas.cobrar'); @endphp
+        @if ($partes)
+          <div class="ms-partes">
+            @foreach ($partes as $n => $total)
+              <div class="ms-fila" wire:key="parte-{{ $n }}">
+                <span>Cuenta {{ $n }}</span><b class="ms-num" style="margin-left:auto">{{ $dinero($total) }}</b>
+                <span style="display:flex;gap:.4rem">
+                  @if ($toma && $nuevas->isEmpty())<button type="button" class="ms-btn" wire:click="imprimirCuenta({{ $n }})" aria-label="Imprimir cuenta {{ $n }}">Imprimir</button>@endif
+                  @if ($this->puedeCobrar())<button type="button" class="ms-btn ms-btn-p" wire:click="abrirCobro({{ $n }})" aria-label="Cobrar cuenta {{ $n }}">Cobrar</button>@endif
+                </span>
+              </div>
+            @endforeach
+          </div>
+        @endif
+        @php $cobra = ! ($partes && $this->puedeCobrar()) && $vivas->isNotEmpty() && $this->puede('comandas.cobrar'); @endphp
         <div class="{{ $toma && $cobra ? 'ms-dos' : '' }}">
           @if ($toma)<button type="button" class="ms-btn" wire:click="verMenu">Agregar artículos</button>@endif
           @if ($cobra && $this->puedeCobrar())<button type="button" class="ms-btn ms-btn-p" wire:click="abrirCobro">Cobrar</button>@elseif ($cobra)<button type="button" class="ms-btn ms-btn-p" wire:click="verCaja">Abrir caja</button>@endif
         </div>
         @if ($toma)
           <div class="ms-enlaces">
-            @if ($vivas->isNotEmpty() && $nuevas->isEmpty())<button type="button" class="ms-enlace" wire:click="imprimirCuenta">Imprimir cuenta</button>@endif
+            @if ($partes)
+              <button type="button" class="ms-enlace" wire:click="quitarDivision">Quitar división</button>
+            @elseif ($vivas->isNotEmpty() && $nuevas->isEmpty())
+              <button type="button" class="ms-enlace" wire:click="imprimirCuenta">Imprimir cuenta</button>
+              @if ($comanda->tipo !== \App\Enums\TipoComanda::DELIVERY)<button type="button" class="ms-enlace" wire:click="abrirDivision">Dividir cuenta</button>@endif
+            @endif
             @if ($comanda->ultimo_envio > 0)<button type="button" class="ms-enlace" wire:click="reimprimir">Reimprimir comanda</button>@endif
             @if ($comanda->tipo === \App\Enums\TipoComanda::MESA)<button type="button" class="ms-enlace" wire:click="mountAction('unir')">Unir mesa</button>@endif
             @if ($comanda->mesasUnidas->isNotEmpty())<button type="button" class="ms-enlace" wire:click="mountAction('separar')">Separar mesa</button>@endif

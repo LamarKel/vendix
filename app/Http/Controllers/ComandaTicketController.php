@@ -21,7 +21,7 @@ class ComandaTicketController extends Controller
         $documentos = match ($tipo) {
             DocumentoComanda::COCINA => DocumentoComanda::cocinaPorArea($comanda, $request->integer('envio'), $request->boolean('copia')),
             DocumentoComanda::ANULACION => DocumentoComanda::anulacionPorArea($comanda, $comanda->detalles()->whereNotNull('anulado_en')->findOrFail($request->integer('linea'))),
-            DocumentoComanda::CUENTA => [DocumentoComanda::cuenta($comanda)],
+            DocumentoComanda::CUENTA => [DocumentoComanda::cuenta($comanda, $request->integer('cuenta') ?: null)],
         };
 
         // "0-3": solo lo de esas áreas; sin el dato, todas.

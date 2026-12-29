@@ -114,7 +114,7 @@
 
     /* Cobro */
     .ms-cobro { width: min(880px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); max-height: 100%; background: #fff; border-radius: 10px; overflow: hidden; }
-    .ms-cobro > div { display: flex; flex-direction: column; gap: .7rem; padding: 1rem 1.1rem; min-height: 0; overflow-y: auto; }
+    .ms-cobro { grid-template-rows: minmax(0, 1fr); } .ms-cobro > div { display: flex; flex-direction: column; gap: .7rem; padding: 1rem 1.1rem; min-height: 0; overflow-y: auto; }
     .ms-cobro > div + div { background: #F4F6F7; border-left: 1px solid var(--linea); }
     .ms-cobro label { display: grid; gap: .25rem; font-size: .84rem; color: var(--gris); } .ms-cobro .ms-campo, .ms-cobro .ms-btn { min-height: 44px; }
     .ms-monto { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .35rem .9rem; min-height: 52px; border: 1px solid #C6CCD3; border-radius: 6px; background: #fff; text-align: left; }
@@ -126,6 +126,14 @@
     .ms-teclas.ms-tres { grid-template-columns: repeat(3, 1fr); }
     .ms-formas { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } .ms-formas .ms-op { justify-content: center; }
     @media (max-height: 560px) { .ms-elige:has(.ms-cobro) { padding: .4rem; } .ms-cobro > div { gap: .45rem; padding: .7rem .9rem; } .ms-teclas { grid-auto-rows: minmax(38px, 1fr); } .ms-monto { min-height: 44px; } }
+
+    /* Cuenta dividida */
+    .ms-parte { color: var(--verde); font-size: .8rem; font-weight: 600; }
+    .ms-pila { display: grid; gap: .45rem; }
+    .ms-partes { display: grid; gap: .4rem; max-height: min(190px, 24vh); overflow-y: auto; } .ms-partes .ms-btn { width: auto; min-height: 40px; padding: 0 .7rem; }
+    .ms-fichas { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: 2px; } .ms-fichas .ms-btn { min-height: 42px; flex-shrink: 0; }
+    .ms-fichas [aria-selected="true"] { background: var(--verde); border-color: var(--verde); color: #fff; font-weight: 600; }
+    .ms-tres-f { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; } .ms-tres-f .ms-op { justify-content: center; min-height: 42px; padding: .2rem .4rem; }
 
     /* Para llevar y delivery */
     .ms-lista { flex: 1; overflow: auto; padding: 1rem; } .ms-lista table { width: 100%; max-width: 1000px; margin: 0 auto; background: #fff; border: 1px solid var(--linea); border-collapse: collapse; }
@@ -150,7 +158,7 @@
       .ms-menu { border: 0; } .ms-prods { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); padding: .75rem; gap: .6rem; }
       .ms-cuerpo.ms-con-menu { flex-direction: column; }
       .ms-con-menu .ms-panel { width: 100%; } .ms-con-menu:not(.ms-viendo) .ms-panel { display: none; } .ms-con-menu.ms-viendo .ms-menu { display: none; } .ms-con-menu.ms-viendo .ms-panel { flex: 1; }
-      .ms-cobro { overflow-y: auto; } @media (max-width: 640px) { .ms-cobro { grid-template-columns: 1fr; } .ms-cobro > div { overflow: visible; } .ms-cobro > div + div { border-left: 0; } }
+      .ms-cobro { overflow-y: auto; } @media (max-width: 640px) { .ms-cobro { grid-template-columns: 1fr; grid-template-rows: none; } .ms-cobro > div { overflow: visible; } .ms-cobro > div + div { border-left: 0; } }
       .ms-ver { display: block; margin: .6rem .75rem; min-height: 48px; }
       .ms-edit .ms-cuerpo { flex-direction: column; } .ms-lado { width: 100%; max-height: 42dvh; border-left: 0; border-top: 1px solid var(--linea); }
     }
@@ -162,14 +170,26 @@
 
     // Cobro: el monto se teclea en pantalla (o con un teclado físico). El servidor vuelve a calcular todo.
     window.cobroMesa ??= (d) => ({
-      total: d.total, forma: 'efectivo', campo: 'efectivo', efectivo: '', tarjeta: '', comprobante: d.comprobante,
+      total: d.total, forma: d.personas ? 'varios' : 'efectivo', personas: d.personas || 2, pagos: [], con: 'efectivo', cuota: '', campo: 'efectivo', efectivo: '', tarjeta: '', comprobante: d.comprobante,
       cliente: null, buscando: false, texto: '', clientes: [], turno: '', cobraMotorista: true, enviando: false, puesto: false,
       n(v) { return Math.round((parseFloat(v) || 0) * 100) / 100; },
       dinero(v) { return 'RD$ ' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
-      get conMonto() { return ['efectivo', 'mixto'].includes(this.forma); },
+      get conMonto() { return ['efectivo', 'mixto'].includes(this.forma) || (this.forma === 'varios' && this.falta > 0); },
+      // Entre varios: lo que le toca al que sigue es lo que falta entre los que faltan; se puede cambiar.
+      get falta() { return this.n(this.total - this.pagos.reduce((s, p) => s + p.monto, 0)); },
+      get toca() { return this.cuota === '' ? this.n(this.falta / Math.max(1, this.personas - this.pagos.length)) : this.n(this.cuota); },
+      get cambio() { return this.con === 'efectivo' && this.efectivo !== '' ? this.n(this.n(this.efectivo) - this.toca) : 0; },
+      get pagoListo() { return this.toca > 0 && this.toca <= this.falta && this.cambio >= 0; },
+      conForma(f) { this.con = f; this.efectivo = ''; this.campo = f === 'efectivo' ? 'efectivo' : 'cuota'; },
+      agregarPago() {
+        if (! this.pagoListo) return;
+        this.pagos.push({ forma: this.con, monto: this.toca, recibido: this.con === 'efectivo' && this.efectivo !== '' ? this.n(this.efectivo) : null });
+        this.cuota = ''; this.puesto = false; this.conForma('efectivo');
+      },
+      seguir() { return this.forma === 'varios' && this.falta > 0 ? this.agregarPago() : this.cobrar(); },
       get dif() { return this.n(this.n(this.efectivo) + (this.forma === 'mixto' ? this.n(this.tarjeta) : 0) - this.total); },
-      get listo() { return ! this.conMonto || (this.dif >= 0 && (this.forma !== 'mixto' || (this.n(this.tarjeta) > 0 && this.n(this.tarjeta) <= this.total))); },
-      elegir(f) { this.forma = f; this.campo = f === 'mixto' ? 'tarjeta' : 'efectivo'; this.efectivo = this.tarjeta = ''; },
+      get listo() { if (this.forma === 'varios') return this.falta === 0 && this.pagos.length > 0; return ! this.conMonto || (this.dif >= 0 && (this.forma !== 'mixto' || (this.n(this.tarjeta) > 0 && this.n(this.tarjeta) <= this.total))); },
+      elegir(f) { this.forma = f; this.campo = f === 'mixto' ? 'tarjeta' : 'efectivo'; this.efectivo = this.tarjeta = this.cuota = ''; this.pagos = []; this.con = 'efectivo'; this.puesto = false; },
       tecla(t) {
         // Después de un billete o de Exacto, un número empieza de nuevo.
         let v = this.puesto ? '' : this[this.campo];
@@ -180,10 +200,10 @@
         this[this.campo] = v;
       },
       poner(v) { this[this.campo] = String(v); this.puesto = true; },
-      exacto() { const otro = this.forma === 'mixto' ? this.n(this[this.campo === 'efectivo' ? 'tarjeta' : 'efectivo']) : 0; this.poner(Math.max(0, this.n(this.total - otro))); },
+      exacto() { if (this.forma === 'varios') return this.poner(this.campo === 'cuota' ? this.falta : this.toca); const otro = this.forma === 'mixto' ? this.n(this[this.campo === 'efectivo' ? 'tarjeta' : 'efectivo']) : 0; this.poner(Math.max(0, this.n(this.total - otro))); },
       teclado(e) {
         if (this.buscando || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
-        if (e.key === 'Enter') { e.preventDefault(); this.cobrar(); }
+        if (e.key === 'Enter') { e.preventDefault(); this.seguir(); }
         else if (! this.conMonto) return;
         else if (/^[0-9.]$/.test(e.key)) this.tecla(e.key);
         else if (e.key === 'Backspace') this.tecla('borrar');
@@ -193,9 +213,26 @@
         if (! this.listo || this.enviando) return;
         this.enviando = true;
         try {
-          await this.$wire.cobrar({ forma_pago: this.forma, efectivo: this.efectivo, tarjeta: this.tarjeta, comprobante: this.comprobante,
+          await this.$wire.cobrar({ forma_pago: this.forma, pagos: this.forma === 'varios' ? this.pagos : [], efectivo: this.efectivo, tarjeta: this.tarjeta, comprobante: this.comprobante,
             cliente_id: this.cliente?.id ?? null, turno_id: this.turno, cobra_motorista: this.turno !== '' && this.cobraMotorista });
         } finally { this.enviando = false; }
+      },
+    });
+
+    // Dividir: cada unidad guarda qué cuentas la pagan. El servidor valida y reparte.
+    window.dividirCuenta ??= (d) => ({
+      modo: 'suyo', cuentas: Math.min(d.personas, 10), activa: 1, personas: d.personas, enviando: false,
+      unidades: d.unidades.map((u) => ({ ...u, cuentas: [] })),
+      get faltan() { return this.unidades.filter((u) => ! u.cuentas.length).length; },
+      get listo() { return this.faltan === 0 && new Set(this.unidades.flatMap((u) => u.cuentas)).size > 1; },
+      get cadaUna() { return 'RD$ ' + (Math.round(d.total / this.personas * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+      tocar(u) { u.cuentas = u.cuentas.includes(this.activa) ? u.cuentas.filter((c) => c !== this.activa) : [...u.cuentas, this.activa].sort((a, b) => a - b); },
+      quien(u) { return u.cuentas.length === 0 ? 'Sin asignar' : (u.cuentas.length === 1 ? 'Cuenta ' + u.cuentas[0] : 'Compartido entre las cuentas ' + u.cuentas.slice(0, -1).join(', ') + ' y ' + u.cuentas.at(-1)); },
+      compartirResto() { const todas = Array.from({ length: this.cuentas }, (_, i) => i + 1); this.unidades.filter((u) => ! u.cuentas.length).forEach((u) => { u.cuentas = todas; }); },
+      async guardar() {
+        if (! this.listo || this.enviando) return;
+        this.enviando = true;
+        try { await this.$wire.dividir(this.unidades.map((u) => ({ linea: u.linea, cuentas: u.cuentas }))); } finally { this.enviando = false; }
       },
     });
 
@@ -478,9 +515,10 @@
         </div>
       @endif
       @if ($comanda || $libre)
-        <div class="ms-velo" wire:click="cerrarCuenta" x-on:keydown.escape.window="if (! $wire.cobrando && ! $wire.viendoCaja && ! document.querySelector('.fi-modal-open')) $wire.cerrarCuenta()"></div>
+        <div class="ms-velo" wire:click="cerrarCuenta" x-on:keydown.escape.window="if (! $wire.cobrando && ! $wire.dividiendo && ! $wire.viendoCaja && ! document.querySelector('.fi-modal-open')) $wire.cerrarCuenta()"></div>
         @include('filament.pages.partials.mesas-cuenta', ['cajon' => true])
         @if ($cobrando && $comanda)@include('filament.pages.partials.mesas-cobro')@endif
+        @if ($dividiendo && $comanda)@include('filament.pages.partials.mesas-dividir')@endif
       @endif
       @if ($viendoCaja)@include('filament.pages.partials.mesas-caja')@endif
     </div>

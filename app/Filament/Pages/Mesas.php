@@ -16,6 +16,7 @@ use App\Models\ArqueoCaja;
 use App\Models\Categoria;
 use App\Models\Cliente;
 use App\Models\Comanda;
+use App\Models\ComandaDetalle;
 use App\Models\Empresa;
 use App\Models\Mesa;
 use App\Models\Producto;
@@ -95,6 +96,15 @@ class Mesas extends Page
     public bool $editando = false;
 
     public bool $cobrando = false;
+
+    /** Repartiendo la cuenta de la mesa en varias. */
+    public bool $dividiendo = false;
+
+    /** Qué parte de una cuenta dividida se está cobrando. */
+    public ?int $cuentaCobro = null;
+
+    /** Entre cuántos se paga (una sola factura); 0 = paga uno. */
+    public int $personasCobro = 0;
 
     public bool $viendoCaja = false;
 
@@ -286,7 +296,9 @@ class Mesas extends Page
 
     private function soltar(): void
     {
-        $this->editando = $this->cobrando = false;
+        $this->editando = $this->cobrando = $this->dividiendo = false;
+        $this->cuentaCobro = null;
+        $this->personasCobro = 0;
         $this->comandaId = $this->mesaId = null;
         $this->verMenu(false);
     }
@@ -437,13 +449,64 @@ class Mesas extends Page
         }
     }
 
-    public function imprimirCuenta(): void
+    /** $cuenta: solo esa parte, si la cuenta está dividida. */
+    public function imprimirCuenta(?int $cuenta = null): void
     {
         $comanda = $this->intentar(fn (ComandaService $s) => $s->pedirCuenta($this->empresa(), (int) $this->comandaId, auth()->user()));
 
         if ($comanda !== null) {
-            $this->mandarAImprimir($comanda, DocumentoComanda::cuenta($comanda), route('comandas.imprimir', [$comanda, 'cuenta']), 'Cuenta impresa');
+            $cuenta = $comanda->dividida() ? $cuenta : null;
+            $documento = DocumentoComanda::cuenta($comanda, $cuenta);
+
+            if ($documento->lineas !== []) {
+                $this->mandarAImprimir($comanda, $documento, route('comandas.imprimir', [$comanda, 'cuenta', ...($cuenta ? ['cuenta' => $cuenta] : [])]), 'Cuenta impresa');
+            }
         }
+    }
+
+    // ---------------------------------------------------------------- Dividir la cuenta
+
+    public function abrirDivision(): void
+    {
+        $comanda = $this->comanda();
+        $this->dividiendo = $comanda !== null && ! $comanda->dividida() && $comanda->tipo !== TipoComanda::DELIVERY && $this->puede('comandas.tomar');
+    }
+
+    /** Cada unidad por separado, para tocarla. @return array<int, array{linea: int, texto: string, precio: string}> */
+    public function unidadesPorDividir(Comanda $comanda): array
+    {
+        return $comanda->detalles->whereNull('anulado_en')->flatMap(fn (ComandaDetalle $d) => array_map(fn (string $u): array => [
+            'linea' => $d->id,
+            'texto' => ($u === '1' ? '' : (clone $d)->setAttribute('cantidad', $u)->cantidadTexto().' x ').$d->descripcion.($d->extras ? ' + '.$d->extrasTexto() : ''),
+            'precio' => number_format((float) $d->precio_unitario * (float) $u, 2),
+        ], ComandaService::unidades($d)))->values()->all();
+    }
+
+    /** @param array<int, mixed> $reparto viene del navegador: lo valida ComandaService::dividir() */
+    public function dividir(array $reparto): void
+    {
+        if ($this->intentar(fn (ComandaService $s) => $s->dividir($this->empresa(), (int) $this->comandaId, auth()->user(), $reparto)) !== null) {
+            $this->dividiendo = false;
+        }
+    }
+
+    public function quitarDivision(): void
+    {
+        $this->intentar(fn (ComandaService $s) => $s->quitarDivision($this->empresa(), (int) $this->comandaId, auth()->user()));
+    }
+
+    /** Partes iguales: una sola factura que pagan entre varios. */
+    public function cobrarEntre(int $personas): void
+    {
+        $this->dividiendo = false;
+        $this->abrirCobro();
+        $this->personasCobro = $this->cobrando ? max(2, min(ComandaService::MAX_CUENTAS, $personas)) : 0;
+    }
+
+    /** @return array<int, string> cuenta => total */
+    public function totalesPorCuenta(Comanda $comanda): array
+    {
+        return app(ComandaService::class)->totalesPorCuenta($comanda);
     }
 
     // ---------------------------------------------------------------- Acciones con formulario
@@ -630,7 +693,7 @@ class Mesas extends Page
         }
 
         $this->viendoCaja = false;
-        $this->cobrando = $this->comanda() !== null;
+        $this->abrirCobro();
         Notification::make()->title('Caja abierta')->success()->send();
     }
 
@@ -714,9 +777,13 @@ class Mesas extends Page
         return $this->puede('comandas.cobrar') && $this->arqueo() !== null;
     }
 
-    public function abrirCobro(): void
+    public function abrirCobro(?int $cuenta = null): void
     {
-        $this->cobrando = $this->puedeCobrar() && $this->comanda() !== null;
+        $comanda = $this->comanda();
+        $this->cuentaCobro = $comanda?->dividida() ? $cuenta : null;
+        $this->personasCobro = 0;
+        // Dividida: se cobra cuenta por cuenta.
+        $this->cobrando = $this->puedeCobrar() && $comanda !== null && (! $comanda->dividida() || isset($this->totalesPorCuenta($comanda)[$cuenta]));
     }
 
     /** @return array{comprobantes: array<string, string>, comprobante: ?string, motoristas: array<int, string>} */
@@ -762,6 +829,7 @@ class Mesas extends Page
             }
 
             return $s->cobrar($this->empresa(), (int) $this->comandaId, auth()->user(), [
+                'cuenta' => $this->cuentaCobro, 'pagos' => is_array($pago['pagos'] ?? null) ? $pago['pagos'] : [],
                 'forma_pago' => (string) $dato('forma_pago'), 'efectivo' => $dato('efectivo'), 'tarjeta' => $dato('tarjeta'),
                 'comprobante' => $comprobante, 'cliente_id' => $dato('cliente_id') === null ? null : (int) $dato('cliente_id'),
                 'turno_id' => $dato('turno_id') === null ? null : (int) $dato('turno_id'),
@@ -773,7 +841,13 @@ class Mesas extends Page
             return;
         }
 
-        $this->soltar();
+        // Quedan otras partes por cobrar: la cuenta de la mesa sigue a la vista.
+        $this->cobrando = false;
+        $this->cuentaCobro = null;
+
+        if ($this->comanda() === null) {
+            $this->soltar();
+        }
 
         if ($r['envio'] !== null) {
             $this->imprimirCocina($comanda->refresh(), $r['envio']);

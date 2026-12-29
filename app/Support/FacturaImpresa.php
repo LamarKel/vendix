@@ -12,6 +12,7 @@ use App\Models\Empresa;
 use App\Models\SecuenciaNcf;
 use App\Models\Venta;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
@@ -117,7 +118,8 @@ final class FacturaImpresa
         $mixto = $venta->forma_pago === FormaPago::MIXTO;
 
         return array_filter([
-            'Forma de pago' => $venta->forma_pago->etiqueta(),
+            // Mixto: debajo sale cuánto fue de cada forma.
+            'Forma de pago' => $mixto ? 'Mixto' : $venta->forma_pago->etiqueta(),
             $mixto ? 'Efectivo' : 'Recibido' => $mixto || $venta->forma_pago === FormaPago::EFECTIVO ? $n($venta->monto_efectivo) : null,
             'Tarjeta' => $mixto ? $n($venta->monto_tarjeta) : null,
             'Transferencia' => $mixto ? $n($venta->monto_transferencia) : null,
@@ -162,7 +164,7 @@ final class FacturaImpresa
     public static function logoTermico(Empresa $empresa, int $ancho): ?string
     {
         try {
-            $ruta = $empresa->logo ? \Illuminate\Support\Facades\Storage::disk('public')->path($empresa->logo) : null;
+            $ruta = $empresa->logo ? Storage::disk('public')->path($empresa->logo) : null;
             $imagen = $ruta !== null && is_file($ruta) && function_exists('imagecreatefromstring')
                 ? @imagecreatefromstring((string) file_get_contents($ruta)) : false;
 

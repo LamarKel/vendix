@@ -38,6 +38,10 @@ use RuntimeException;
  */
 class ComandaService
 {
+    public const MAX_CUENTAS = 20;
+
+    public const PAGO_VARIOS = 'varios';
+
     public function __construct(
         private readonly VentaService $ventas,
         private readonly LocalidadService $localidades,
@@ -234,6 +238,10 @@ class ComandaService
                 throw new RuntimeException('Esa línea ya no se puede anular.');
             }
 
+            if ($comanda->dividida() && bccomp((string) $detalle->cantidad, bcadd((string) $detalle->cantidad, '0', 0), 3) !== 0) {
+                throw new RuntimeException('Ese artículo está compartido entre varias cuentas. Quita la división, anúlalo y vuelve a dividir.');
+            }
+
             $detalle->update(['anulado_en' => now(), 'anulado_por' => $usuario->id, 'motivo_anulacion' => $motivo]);
             $this->recalcular($comanda);
 
@@ -371,7 +379,7 @@ class ComandaService
     {
         // Los envíos a cocina se numeran detrás de los de esta cuenta, para que no se mezclen al reimprimir.
         $otra->detalles()->reorder()->where('envio', '>', 0)->increment('envio', $comanda->ultimo_envio);
-        $otra->detalles()->reorder()->update(['comanda_id' => $comanda->id]);
+        $otra->detalles()->reorder()->update(['comanda_id' => $comanda->id, 'cuenta' => 1]);
         Mesa::where('unida_comanda_id', $otra->id)->orWhere('id', $otra->mesa_id)->update(['unida_comanda_id' => $comanda->id]);
 
         $comanda->update([
@@ -381,7 +389,7 @@ class ComandaService
             'estado' => EstadoComanda::ABIERTA,
         ]);
         $otra->update([
-            'estado' => EstadoComanda::CANCELADA, 'total' => 0, 'ultimo_envio' => 0, 'cerrada_en' => now(), 'cerrada_por' => $usuario->id,
+            'estado' => EstadoComanda::CANCELADA, 'total' => 0, 'ultimo_envio' => 0, 'cuentas' => 1, 'cerrada_en' => now(), 'cerrada_por' => $usuario->id,
             'motivo_cancelacion' => "Unida a {$comanda->etiquetaNumero()}",
         ]);
     }
@@ -390,7 +398,11 @@ class ComandaService
      * Cobra la cuenta: registra la venta, cierra la comanda y libera la mesa en una transacción. Lo
      * que no se había enviado a cocina se envía aquí (para llevar: se cobra y sale la comanda).
      *
-     * @param  array{forma_pago: string, efectivo?: ?string, tarjeta?: ?string, comprobante?: ?string, cliente_id?: ?int, turno_id?: ?int, cobra_motorista?: bool}  $pago
+     * Con `cuenta` (cuenta dividida) se cobra solo esa parte: sale en su propia comanda ya cobrada, con
+     * su factura, y la mesa sigue abierta hasta que se cobre la última. Con forma_pago `varios` es UNA
+     * factura que pagan entre varios (`pagos`).
+     *
+     * @param  array{forma_pago: string, cuenta?: ?int, pagos?: array<int, array{forma?: string, monto?: mixed, recibido?: mixed}>, efectivo?: ?string, tarjeta?: ?string, comprobante?: ?string, cliente_id?: ?int, turno_id?: ?int, cobra_motorista?: bool}  $pago
      * @return array{venta: Venta, envio: ?int}
      */
     public function cobrar(Empresa $empresa, int $comandaId, User $cajero, array $pago): array
@@ -406,10 +418,16 @@ class ComandaService
             }
 
             $envio = $this->enviarPendientes($comanda);
-            $lineas = $this->lineasParaVenta($comanda);
+            $cuenta = $pago['cuenta'] ?? null;
+
+            if ($cuenta !== null && ! $comanda->dividida()) {
+                throw new RuntimeException('Esta cuenta ya no está dividida. Vuelve a abrir el cobro.');
+            }
+
+            $lineas = $this->lineasParaVenta($comanda, $cuenta);
 
             if ($lineas === []) {
-                throw new RuntimeException('La cuenta no tiene productos.');
+                throw new RuntimeException($cuenta === null ? 'La cuenta no tiene productos.' : "La cuenta {$cuenta} ya se cobró o no tiene artículos.");
             }
 
             $total = $this->ventas->previsualizar(['lineas' => $lineas], $empresa)['total'];
@@ -435,13 +453,162 @@ class ComandaService
                 ]);
             }
 
-            $comanda->update([
+            $cierre = [
                 'estado' => EstadoComanda::COBRADA, 'venta_id' => $venta->id, 'total' => $venta->total,
                 'cerrada_en' => now(), 'cerrada_por' => $cajero->id,
-            ]);
+            ];
+            $quedan = $cuenta !== null && $comanda->detalles()->whereNull('anulado_en')->where('cuenta', '!=', $cuenta)->exists();
+
+            if ($quedan) {
+                // Nace cobrada: la mesa solo admite una cuenta abierta y esa sigue siendo la original.
+                $parte = $this->crear($empresa, $comanda->mesero, [
+                    'tipo' => $comanda->tipo, 'mesa_id' => $comanda->mesa_id, 'cliente_nombre' => $comanda->cliente_nombre,
+                    'telefono' => $comanda->telefono, 'dividida_de' => $comanda->id, ...$cierre,
+                ]);
+                $comanda->detalles()->reorder()->whereNull('anulado_en')->where('cuenta', $cuenta)->update(['comanda_id' => $parte->id]);
+                $this->reagrupar($comanda);
+            } else {
+                $comanda->update($cierre);
+            }
 
             return ['venta' => $venta, 'envio' => $envio];
         });
+    }
+
+    /**
+     * Cuenta separada: cada quien paga lo que consumió, con su factura. Un artículo con varias cuentas se
+     * comparte en partes iguales. Todo tiene que quedar repartido.
+     *
+     * @param  array<int, mixed>  $reparto  viene del navegador: [['linea' => id, 'cuentas' => [1, 3]], ...], una entrada por unidad (ver unidades())
+     */
+    public function dividir(Empresa $empresa, int $comandaId, User $usuario, array $reparto): Comanda
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para dividir cuentas.');
+
+        return DB::transaction(function () use ($empresa, $comandaId, $reparto) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+
+            if ($comanda->tipo === TipoComanda::DELIVERY) {
+                throw new RuntimeException('Un delivery no se divide: haz una orden por persona.');
+            }
+
+            if ($comanda->dividida()) {
+                throw new RuntimeException('Esta cuenta ya está dividida. Quita la división para repartirla de nuevo.');
+            }
+
+            $lineas = $comanda->detalles()->whereNull('anulado_en')->get()->keyBy('id');
+
+            if ($lineas->contains(fn (ComandaDetalle $d) => ! $d->enviado())) {
+                throw new RuntimeException('Hay artículos sin enviar. Envíalos o quítalos antes de dividir la cuenta.');
+            }
+
+            $porLinea = [];
+            foreach ($reparto as $r) {
+                $cuentas = collect(is_array($r) && is_array($r['cuentas'] ?? null) ? $r['cuentas'] : [])
+                    ->filter(fn ($c) => is_numeric($c) && (int) $c >= 1 && (int) $c <= self::MAX_CUENTAS)
+                    ->map(fn ($c) => (int) $c)->unique()->sort()->values()->all();
+
+                if ($cuentas === []) {
+                    throw new RuntimeException('Queda un artículo sin asignar a ninguna cuenta.');
+                }
+
+                $porLinea[(int) ($r['linea'] ?? 0)][] = $cuentas;
+            }
+
+            // Pudo cambiar mientras repartían (otro mesero agregó o anularon algo).
+            if (array_diff(array_keys($porLinea), $lineas->keys()->all()) !== []
+                || $lineas->contains(fn (ComandaDetalle $d) => count($porLinea[$d->id] ?? []) !== count(self::unidades($d)))) {
+                throw new RuntimeException('La cuenta cambió mientras la dividías. Vuelve a repartirla.');
+            }
+
+            // Cuentas corridas: si nadie usó la 2, la 3 pasa a ser la 2.
+            $numeros = collect($porLinea)->flatten()->unique()->sort()->values()->flip()->map(fn (int $i) => $i + 1);
+
+            if ($numeros->count() < 2) {
+                throw new RuntimeException('Reparte los artículos en dos cuentas o más.');
+            }
+
+            foreach ($lineas as $linea) {
+                $cantidades = [];
+                foreach (self::unidades($linea) as $i => $unidad) {
+                    $entre = $porLinea[$linea->id][$i];
+                    $parte = bcdiv($unidad, (string) count($entre), 3);
+                    $queda = $unidad;
+
+                    foreach ($entre as $j => $cuenta) {
+                        // La última se lleva el resto: 1 entre 3 = 0.333 + 0.333 + 0.334.
+                        $toca = $j === count($entre) - 1 ? $queda : $parte;
+                        $queda = bcsub($queda, $toca, 3);
+                        $cantidades[$numeros[$cuenta]] = bcadd($cantidades[$numeros[$cuenta]] ?? '0', $toca, 3);
+                    }
+                }
+
+                ksort($cantidades);
+                $primera = array_key_first($cantidades);
+
+                foreach ($cantidades as $cuenta => $cantidad) {
+                    $cuenta === $primera
+                        ? $linea->update(['cuenta' => $cuenta, 'cantidad' => $cantidad])
+                        : $linea->replicate()->fill(['cuenta' => $cuenta, 'cantidad' => $cantidad])->save();
+                }
+            }
+
+            $comanda->update(['cuentas' => $numeros->count()]);
+
+            return $comanda;
+        });
+    }
+
+    /** Vuelve a juntar en una sola cuenta lo que falta por cobrar. */
+    public function quitarDivision(Empresa $empresa, int $comandaId, User $usuario): Comanda
+    {
+        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para dividir cuentas.');
+
+        return DB::transaction(function () use ($empresa, $comandaId) {
+            $comanda = $this->bloquear($empresa, $comandaId);
+            $this->juntarLineas($comanda);
+
+            return $comanda;
+        });
+    }
+
+    /** Una por una para repartirlas: 2.667 => ['1', '1', '0.667']. @return array<int, string> */
+    public static function unidades(ComandaDetalle $detalle): array
+    {
+        $entero = (int) $detalle->cantidad;
+        $resto = bcsub((string) $detalle->cantidad, (string) $entero, 3);
+
+        return [...array_fill(0, $entero, '1'), ...(bccomp($resto, '0', 3) > 0 ? [$resto] : [])];
+    }
+
+    /** @return array<int, string> número de cuenta => total, solo las que faltan por cobrar */
+    public function totalesPorCuenta(Comanda $comanda): array
+    {
+        return $comanda->detalles()->whereNull('anulado_en')->reorder()->distinct()->orderBy('cuenta')->pluck('cuenta')
+            ->mapWithKeys(fn (int $c) => [$c => $this->totales($comanda, $c)['total']])->all();
+    }
+
+    /** Después de cobrar una parte: si ya solo queda una cuenta, deja de estar dividida. */
+    private function reagrupar(Comanda $comanda): void
+    {
+        $quedan = $comanda->detalles()->whereNull('anulado_en')->reorder()->distinct()->count('cuenta');
+        $quedan <= 1 ? $this->juntarLineas($comanda) : $this->recalcular($comanda);
+    }
+
+    private function juntarLineas(Comanda $comanda): void
+    {
+        $comanda->detalles()->reorder()->update(['cuenta' => 1]);
+
+        $comanda->detalles()->whereNull('anulado_en')->whereNotNull('envio')->get()
+            ->groupBy(fn (ComandaDetalle $d) => $d->claveDePlato().'|'.$d->envio)
+            ->filter(fn (Collection $iguales) => $iguales->count() > 1)
+            ->each(function (Collection $iguales): void {
+                $iguales->first()->update(['cantidad' => $iguales->reduce(fn (string $s, ComandaDetalle $d) => bcadd($s, (string) $d->cantidad, 3), '0')]);
+                $iguales->skip(1)->each->delete();
+            });
+
+        $comanda->cuentas = 1;
+        $this->recalcular($comanda);
     }
 
     /** Cierra la cuenta sin venta. Si ya había salido algo a cocina exige el permiso de anular. */
@@ -521,9 +688,9 @@ class ComandaService
     }
 
     /** @return array<int, array<string, mixed>> */
-    private function lineasParaVenta(Comanda $comanda): array
+    private function lineasParaVenta(Comanda $comanda, ?int $cuenta = null): array
     {
-        return $comanda->detalles()->whereNull('anulado_en')->get()->map(fn (ComandaDetalle $d) => [
+        return $comanda->detalles()->whereNull('anulado_en')->when($cuenta !== null, fn ($q) => $q->where('cuenta', $cuenta))->get()->map(fn (ComandaDetalle $d) => [
             'producto_id' => $d->producto_id,
             'presentacion_id' => $d->presentacion_id,
             'cantidad' => (float) $d->cantidad,
@@ -533,9 +700,9 @@ class ComandaService
     }
 
     /** Desglose de la cuenta como se cobrará. @return array<string, string> */
-    public function totales(Comanda $comanda): array
+    public function totales(Comanda $comanda, ?int $cuenta = null): array
     {
-        $lineas = $this->lineasParaVenta($comanda);
+        $lineas = $this->lineasParaVenta($comanda, $cuenta);
 
         return $lineas === [] ? ['subtotal' => '0.00', 'total_itbis' => '0.00', 'total' => '0.00']
             : $this->ventas->previsualizar(['lineas' => $lineas], $comanda->empresa);
@@ -551,6 +718,10 @@ class ComandaService
     /** @return array<string, mixed> */
     private function desglose(array $pago, string $total): array
     {
+        if (($pago['forma_pago'] ?? null) === self::PAGO_VARIOS) {
+            return $this->desgloseVarios(is_array($pago['pagos'] ?? null) ? $pago['pagos'] : [], $total);
+        }
+
         $forma = FormaPago::tryFrom((string) ($pago['forma_pago'] ?? '')) ?? throw new RuntimeException('Elige la forma de pago.');
         $efectivo = $this->monto($pago['efectivo'] ?? null);
         $tarjeta = $this->monto($pago['tarjeta'] ?? null);
@@ -579,6 +750,50 @@ class ComandaService
             'forma_pago' => $forma,
             'monto_efectivo' => $efectivo,
             'monto_tarjeta' => $forma === FormaPago::MIXTO ? $tarjeta : null,
+            'vuelto' => bccomp($vuelto, '0', 2) > 0 ? $vuelto : null,
+        ];
+    }
+
+    /** Una factura pagada entre varios: suma lo de cada quien y devuelve el cambio de los que dieron de más. */
+    private function desgloseVarios(array $pagos, string $total): array
+    {
+        $por = ['efectivo' => '0.00', 'tarjeta' => '0.00', 'transferencia' => '0.00'];
+        $vuelto = '0.00';
+
+        foreach (array_slice($pagos, 0, 100) as $p) {
+            $forma = is_array($p) && is_string($p['forma'] ?? null) ? $p['forma'] : '';
+            $monto = $this->monto(is_array($p) ? ($p['monto'] ?? null) : null);
+
+            if (! isset($por[$forma]) || bccomp($monto, '0', 2) <= 0) {
+                throw new RuntimeException('Uno de los pagos no es válido. Quítalo y agrégalo otra vez.');
+            }
+
+            $por[$forma] = bcadd($por[$forma], $monto, 2);
+
+            if ($forma === 'efectivo' && filled($p['recibido'] ?? null)) {
+                $cambio = bcsub($this->monto($p['recibido']), $monto, 2);
+
+                if (bccomp($cambio, '0', 2) < 0) {
+                    throw new RuntimeException('Un efectivo recibido no cubre lo que le toca pagar.');
+                }
+
+                $vuelto = bcadd($vuelto, $cambio, 2);
+            }
+        }
+
+        $pagado = bcadd(bcadd($por['efectivo'], $por['tarjeta'], 2), $por['transferencia'], 2);
+
+        if (bccomp($pagado, $total, 2) !== 0) {
+            throw new RuntimeException('Lo pagado (RD$ '.number_format((float) $pagado, 2).') no es igual al total de RD$ '.number_format((float) $total, 2).'.');
+        }
+
+        $usadas = array_filter($por, fn (string $m) => bccomp($m, '0', 2) > 0);
+
+        return [
+            'forma_pago' => count($usadas) === 1 ? FormaPago::from(array_key_first($usadas)) : FormaPago::MIXTO,
+            'monto_efectivo' => isset($usadas['efectivo']) ? bcadd($por['efectivo'], $vuelto, 2) : null,
+            'monto_tarjeta' => $usadas['tarjeta'] ?? null,
+            'monto_transferencia' => $usadas['transferencia'] ?? null,
             'vuelto' => bccomp($vuelto, '0', 2) > 0 ? $vuelto : null,
         ];
     }

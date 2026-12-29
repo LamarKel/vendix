@@ -22,7 +22,6 @@ use App\Models\Venta;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Agregaciones para el dashboard y los reportes de gestión. Todos los métodos que miden
@@ -202,6 +201,7 @@ class ReporteService
                         $vuelto = (float) ($venta->vuelto ?? 0);
                         $efectivo = number_format((float) ($venta->monto_efectivo ?? 0) - $vuelto, 2, '.', '');
                         $tarjeta = number_format((float) ($venta->monto_tarjeta ?? 0), 2, '.', '');
+                        $transferencia = number_format((float) ($venta->monto_transferencia ?? 0), 2, '.', '');
                         break;
                     default:
                         // Fallback: todo a efectivo.
@@ -821,5 +821,4 @@ class ReporteService
             ->selectRaw("{$mermaSql} as merma", $mermaBindings)
             ->selectRaw("COALESCE(SUM(detalle_ventas.subtotal) - SUM({$costoLinea}), 0) - {$mermaSql} as ganancia_real", $mermaBindings);
     }
-
 }

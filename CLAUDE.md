@@ -268,6 +268,11 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
   siempre `Mesa::cuenta()` / `Mesa::libres()`, no `comandaViva`. `ComandaService::unir()` ocupa las libres y absorbe las
   cuentas abiertas (la otra queda CANCELADA, "Unida a C-..."); `separar()` suelta la mesa, no lo pedido. Al cerrar la
   cuenta no se limpia el campo: solo cuenta si esa comanda sigue viva.
+- Dividir cuenta (`ComandaService::dividir()`, `partials/mesas-dividir`). «Cada quien lo suyo»: `comandas.cuentas` + `comanda_detalles.cuenta`;
+  lo compartido se parte en cantidades (1/3 = 0.333, 0.333, 0.334) y todo queda repartido. `cobrar()` con `cuenta` saca esa parte a una comanda
+  que nace COBRADA (`dividida_de`) con su factura; la mesa sigue con la original hasta la última. «Partes iguales»: UNA factura con
+  `forma_pago = varios` y `pagos` (`desgloseVarios()`), que se guarda como mixto con efectivo, tarjeta y transferencia. La cocina ve siempre
+  el pedido entero (`DocumentoComanda::pedido()`).
 - Cocina: cada `enviar()` numera un envío (`comanda_detalles.envio`) y se imprime solo lo nuevo. Lo
   enviado no se borra: `anularLinea()` exige `comandas.anular` y motivo, guarda quién y sale un aviso.
   Envío 0 = línea que no va a cocina (cargo `ENVIO` del delivery).

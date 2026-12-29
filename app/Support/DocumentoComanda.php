@@ -49,7 +49,7 @@ final class DocumentoComanda
      */
     public static function cocinaPorArea(Comanda $comanda, int $envio, bool $reimpresion = false): array
     {
-        $detalles = $comanda->detalles()->where('envio', $envio)->whereNull('anulado_en')->get();
+        $detalles = self::pedido($comanda, $envio);
         $datos = self::datos($comanda, ($detalles->first()?->enviado_en ?? now())->format('d/m/Y h:i A'));
 
         return self::porArea($detalles, fn (Collection $suyos, int $id, ?string $area): self => new self(
@@ -57,6 +57,19 @@ final class DocumentoComanda
             'COMANDA'.($area ? ' '.mb_strtoupper($area) : '').($reimpresion ? ' (COPIA)' : ($envio > 1 ? ' (ADICIONAL)' : '')),
             $comanda->titulo(), $datos, self::lineas($suyos, false), null, null, areaId: $id, area: $area,
         ));
+    }
+
+    /** Lo enviado, entero: aunque la cuenta se haya dividido o cobrado por partes, la cocina ve «1 x Pizza». */
+    private static function pedido(Comanda $comanda, int $envio): Collection
+    {
+        $partes = $comanda->partesCobradas()->pluck('id');
+        $detalles = ComandaDetalle::query()->whereIn('comanda_id', [$comanda->id, ...$partes])
+            ->where('envio', $envio)->whereNull('anulado_en')->orderBy('id')->get();
+
+        return ! $comanda->dividida() && $partes->isEmpty() ? $detalles : $detalles
+            ->groupBy(fn (ComandaDetalle $d) => $d->claveDePlato())
+            ->map(fn (Collection $iguales) => $iguales->first()->setAttribute('cantidad', $iguales->reduce(fn (string $s, ComandaDetalle $d) => bcadd($s, (string) $d->cantidad, 3), '0')))
+            ->values();
     }
 
     /** El aviso va a donde salió el plato. @return array<int, self> */
@@ -123,27 +136,27 @@ final class DocumentoComanda
         return collect($reparto)->map(fn (array $suyos, int $id) => $documento(collect($suyos), $id, $nombres[$id] ?? null))->all();
     }
 
-    public static function cuenta(Comanda $comanda): self
+    /** Con $cuenta, solo esa parte de una cuenta dividida. */
+    public static function cuenta(Comanda $comanda, ?int $cuenta = null): self
     {
+        $t = app(ComandaService::class)->totales($comanda, $cuenta);
         $empresa = $comanda->empresa;
 
         return new self(
             self::CUENTA,
             (string) ($empresa->nombre_comercial ?: $empresa->razon_social),
-            $comanda->titulo(),
+            $comanda->titulo().($cuenta === null ? '' : " - Cuenta {$cuenta}"),
             self::datos($comanda, now()->format('d/m/Y h:i A')),
-            self::lineas($comanda->detalles()->whereNull('anulado_en')->get(), true),
-            number_format((float) $comanda->total, 2),
+            self::lineas($comanda->detalles()->whereNull('anulado_en')->when($cuenta !== null, fn ($q) => $q->where('cuenta', $cuenta))->get(), true),
+            number_format((float) $t['total'], 2),
             'Esta cuenta no es un comprobante fiscal.',
-            self::resumen($comanda),
+            self::resumen($t),
         );
     }
 
-    /** @return array<string, string> */
-    private static function resumen(Comanda $comanda): array
+    /** @param array<string, string> $t  @return array<string, string> */
+    private static function resumen(array $t): array
     {
-        $t = app(ComandaService::class)->totales($comanda);
-
         return (float) $t['total_itbis'] <= 0 ? [] : [
             'Monto bruto' => number_format((float) $t['subtotal'], 2),
             'ITBIS' => number_format((float) $t['total_itbis'], 2),

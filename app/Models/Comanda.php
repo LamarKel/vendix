@@ -17,7 +17,7 @@ class Comanda extends Model
     protected $fillable = [
         'empresa_id', 'numero', 'tipo', 'mesa_id', 'mesero_id', 'comensales',
         'cliente_nombre', 'telefono', 'direccion', 'estado', 'total', 'ultimo_envio',
-        'venta_id', 'cerrada_en', 'cerrada_por', 'motivo_cancelacion',
+        'venta_id', 'cerrada_en', 'cerrada_por', 'motivo_cancelacion', 'cuentas', 'dividida_de',
     ];
 
     protected $casts = [
@@ -27,10 +27,11 @@ class Comanda extends Model
         'numero' => 'integer',
         'comensales' => 'integer',
         'ultimo_envio' => 'integer',
+        'cuentas' => 'integer',
         'cerrada_en' => 'datetime',
     ];
 
-    protected $attributes = ['estado' => 'abierta', 'total' => 0, 'ultimo_envio' => 0, 'comensales' => 1];
+    protected $attributes = ['estado' => 'abierta', 'total' => 0, 'ultimo_envio' => 0, 'comensales' => 1, 'cuentas' => 1];
 
     public function empresa(): BelongsTo
     {
@@ -61,6 +62,17 @@ class Comanda extends Model
     public function detalles(): HasMany
     {
         return $this->hasMany(ComandaDetalle::class)->orderBy('id');
+    }
+
+    /** Partes de esta cuenta que ya se cobraron aparte. */
+    public function partesCobradas(): HasMany
+    {
+        return $this->hasMany(self::class, 'dividida_de')->orderBy('id');
+    }
+
+    public function dividida(): bool
+    {
+        return $this->cuentas > 1;
     }
 
     public function scopeVivas(Builder $query): Builder

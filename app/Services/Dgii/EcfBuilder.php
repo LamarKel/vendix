@@ -288,6 +288,8 @@ class EcfBuilder
     /** @return array<string, mixed> */
     private function item(DetalleVenta $detalle, int $indice): array
     {
+        [$cantidad, $precio] = $this->cantidadYPrecio($detalle);
+
         $item = [
             'NumeroLinea' => (string) ($indice + 1),
             'IndicadorFacturacion' => match ($detalle->tasa_itbis) {
@@ -299,9 +301,9 @@ class EcfBuilder
             // El formato e-CF limita NombreItem a 80 caracteres.
             'NombreItem' => mb_substr((string) $detalle->descripcion, 0, 80),
             'IndicadorBienoServicio' => $detalle->producto->tipo === TipoProducto::SERVICIO ? '2' : '1',
-            'CantidadItem' => (string) $detalle->cantidad,
+            'CantidadItem' => $cantidad,
             'UnidadMedida' => $detalle->producto->tipo === TipoProducto::SERVICIO ? '1' : '43',
-            'PrecioUnitarioItem' => $this->monto($detalle->precio_unitario),
+            'PrecioUnitarioItem' => $precio,
             'MontoItem' => $this->monto($detalle->subtotal),
         ];
 
@@ -315,6 +317,25 @@ class EcfBuilder
         }
 
         return $item;
+    }
+
+    /**
+     * CantidadItem admite solo 2 decimales; PrecioUnitarioItem, 4. Un plato compartido entre tres
+     * (0.333) se declara como 0.33 con el precio ajustado para que el monto de la línea no cambie.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function cantidadYPrecio(DetalleVenta $detalle): array
+    {
+        $cantidad = (string) $detalle->cantidad;
+
+        if (bccomp($cantidad, bcadd($cantidad, '0', 2), 6) === 0) {
+            return [$cantidad, $this->monto($detalle->precio_unitario)];
+        }
+
+        $redondeada = number_format(max(0.01, round((float) $cantidad, 2)), 2, '.', '');
+
+        return [$redondeada, number_format(round((float) $detalle->precio_unitario * (float) $cantidad / (float) $redondeada, 4), 4, '.', '')];
     }
 
     /** @return list<array{FormaPago: string, MontoPago: string}> */

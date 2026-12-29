@@ -105,6 +105,23 @@
         </table>
     @endif
 
+    @if ($tarjetas->isNotEmpty())
+        <p class="etiqueta" style="margin-top: 14px;">Cobros con tarjeta (comparar con el cierre del verifone)</p>
+        <table class="lineas" style="margin-top: 0;">
+            <thead><tr><th>Hora</th><th>Factura</th><th>Aprobación</th><th class="num">Monto</th></tr></thead>
+            <tbody>
+                @foreach ($tarjetas as $v)
+                    <tr class="{{ $loop->even ? 'alt' : '' }}">
+                        <td>{{ $v->fecha->format('h:i A') }}</td>
+                        <td>{{ $v->referencia() }}</td>
+                        <td>{{ $v->aprobacion_tarjeta ?? 'Sin anotar' }}</td>
+                        <td class="num">{{ $m($v->monto_tarjeta ?? $v->total) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
     @if (! $abierto && $arqueo->conteo_billetes)
         <p class="etiqueta" style="margin-top: 14px;">Conteo de billetes y monedas</p>
         <table class="lineas" style="margin-top: 0; width: 60%;">

@@ -117,6 +117,9 @@ class PuntoDeVenta extends Page
     /** Monto cobrado por tarjeta (solo cuando formaPago = MIXTO). */
     public string $montoTarjeta = '';
 
+    /** Número de aprobación del voucher (opcional). */
+    public string $aprobacionTarjeta = '';
+
     public bool $ventaACredito = false;
 
     public string $fechaLimitePago = '';
@@ -1358,6 +1361,7 @@ class PuntoDeVenta extends Page
         $this->fechaLimitePago = '';
         $this->montoEfectivo = '';
         $this->montoTarjeta = '';
+        $this->aprobacionTarjeta = '';
         $this->dejarVueltoEnFondo = false;
         $this->usarSaldoFavor = '0.00';
         $this->recalcularTotales();
@@ -1543,6 +1547,7 @@ class PuntoDeVenta extends Page
             return [
                 'monto_efectivo' => $efectivo,
                 'monto_tarjeta' => $tarjeta,
+                'aprobacion_tarjeta' => $this->aprobacionTarjeta,
                 'vuelto' => bccomp($vuelto, '0.00', 2) > 0 ? $vuelto : null,
             ];
         }
@@ -1557,7 +1562,7 @@ class PuntoDeVenta extends Page
         }
 
         if ($formaPago === FormaPago::TARJETA) {
-            return ['monto_tarjeta' => $total];
+            return ['monto_tarjeta' => $total, 'aprobacion_tarjeta' => $this->aprobacionTarjeta];
         }
 
         if ($formaPago === FormaPago::TRANSFERENCIA) {

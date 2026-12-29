@@ -554,6 +554,13 @@
                 </div>
               @endif
 
+              @if (in_array($formaPago, [\App\Enums\FormaPago::TARJETA->value, \App\Enums\FormaPago::MIXTO->value], true))
+                <div>
+                  <label class="form-label">Número de aprobación (opcional)</label>
+                  <input type="text" maxlength="12" autocomplete="off" class="form-input" wire:model.blur="aprobacionTarjeta" placeholder="El que sale en el voucher" />
+                </div>
+              @endif
+
               @if (bccomp($this->vueltoCalculado(), '0.00', 2) > 0)
                 <div class="vx-vuelto pos-modal-vuelto">
                   <span>Vuelto</span>

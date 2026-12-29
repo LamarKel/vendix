@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\EstadoArqueoCaja;
 use App\Enums\EstadoVenta;
+use App\Enums\FormaPago;
 use App\Enums\FormaReembolso;
 use App\Enums\MotivoMovimientoCaja;
 use App\Enums\TipoPago;
@@ -14,7 +15,9 @@ use App\Models\Caja;
 use App\Models\Empresa;
 use App\Models\MovimientoCaja;
 use App\Models\User;
+use App\Models\Venta;
 use App\Support\Respaldo\OperacionesRespaldo;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -215,6 +218,22 @@ class ArqueoCajaService
         }
 
         return ['lineas' => $lineas, 'aparte' => $aparte, 'esperado' => $r['efectivo_esperado']];
+    }
+
+    /**
+     * Cobros con tarjeta del turno, para cuadrarlos con el cierre de lote del verifone.
+     *
+     * @return Collection<int, Venta>
+     */
+    public function cobrosConTarjeta(ArqueoCaja $arqueo): Collection
+    {
+        return $arqueo->ventas()
+            ->where('estado', '!=', EstadoVenta::ANULADA)
+            ->where('tipo_pago', TipoPago::CONTADO)
+            ->whereNull('venta_modificada_id')
+            ->where(fn ($q) => $q->where('forma_pago', FormaPago::TARJETA)->orWhere('monto_tarjeta', '>', 0))
+            ->orderBy('fecha')->orderBy('id')
+            ->get();
     }
 
     /**

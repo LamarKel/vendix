@@ -731,7 +731,7 @@ class ComandaService
         $tarjeta = $this->monto($pago['tarjeta'] ?? null);
 
         if ($forma === FormaPago::TARJETA) {
-            return ['forma_pago' => $forma, 'monto_tarjeta' => $total];
+            return ['forma_pago' => $forma, 'monto_tarjeta' => $total, 'aprobacion_tarjeta' => $pago['aprobacion'] ?? null];
         }
 
         if ($forma === FormaPago::TRANSFERENCIA) {
@@ -754,6 +754,7 @@ class ComandaService
             'forma_pago' => $forma,
             'monto_efectivo' => $efectivo,
             'monto_tarjeta' => $forma === FormaPago::MIXTO ? $tarjeta : null,
+            'aprobacion_tarjeta' => $forma === FormaPago::MIXTO ? ($pago['aprobacion'] ?? null) : null,
             'vuelto' => bccomp($vuelto, '0', 2) > 0 ? $vuelto : null,
         ];
     }
@@ -763,6 +764,7 @@ class ComandaService
     {
         $por = ['efectivo' => '0.00', 'tarjeta' => '0.00', 'transferencia' => '0.00'];
         $vuelto = '0.00';
+        $aprobaciones = [];
 
         foreach (array_slice($pagos, 0, 100) as $p) {
             $forma = is_array($p) && is_string($p['forma'] ?? null) ? $p['forma'] : '';
@@ -773,6 +775,10 @@ class ComandaService
             }
 
             $por[$forma] = bcadd($por[$forma], $monto, 2);
+
+            if ($forma === 'tarjeta' && is_scalar($p['aprobacion'] ?? null)) {
+                $aprobaciones[] = (string) $p['aprobacion'];
+            }
 
             if ($forma === 'efectivo' && filled($p['recibido'] ?? null)) {
                 $cambio = bcsub($this->monto($p['recibido']), $monto, 2);
@@ -797,6 +803,7 @@ class ComandaService
             'forma_pago' => count($usadas) === 1 ? FormaPago::from(array_key_first($usadas)) : FormaPago::MIXTO,
             'monto_efectivo' => isset($usadas['efectivo']) ? bcadd($por['efectivo'], $vuelto, 2) : null,
             'monto_tarjeta' => $usadas['tarjeta'] ?? null,
+            'aprobacion_tarjeta' => implode(',', $aprobaciones),
             'monto_transferencia' => $usadas['transferencia'] ?? null,
             'vuelto' => bccomp($vuelto, '0', 2) > 0 ? $vuelto : null,
         ];

@@ -659,6 +659,13 @@
           </div>
         @endif
 
+        @if (! $ventaACredito && in_array($formaPago, [\App\Enums\FormaPago::TARJETA->value, \App\Enums\FormaPago::MIXTO->value], true))
+          <div class="pt-seccion">
+            <label>Número de aprobación (opcional)</label>
+            <input type="text" maxlength="12" autocomplete="off" wire:model.blur="aprobacionTarjeta" placeholder="El que sale en el voucher" />
+          </div>
+        @endif
+
         {{-- Saldo a favor --}}
         @if ($clienteId && auth()->user()->can('clientes.saldo_favor'))
           @php $saldoDisp = $this->saldoFavorCliente(); @endphp

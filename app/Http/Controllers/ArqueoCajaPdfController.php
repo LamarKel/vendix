@@ -33,6 +33,7 @@ class ArqueoCajaPdfController extends Controller
             'arqueo' => $arqueoCaja,
             'empresa' => $arqueoCaja->empresa,
             'r' => app(ArqueoCajaService::class)->resumen($arqueoCaja),
+            'tarjetas' => app(ArqueoCajaService::class)->cobrosConTarjeta($arqueoCaja),
         ]);
 
         return $pdf->stream("arqueo-caja-{$arqueoCaja->id}.pdf");

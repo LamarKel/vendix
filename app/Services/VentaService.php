@@ -92,6 +92,7 @@ class VentaService
      *   forma_pago?: FormaPago|string|null,
      *   monto_efectivo?: string|float|null,
      *   monto_tarjeta?: string|float|null,
+     *   aprobacion_tarjeta?: string|null,
      *   monto_transferencia?: string|float|null,
      *   vuelto?: string|float|null,
      *   arqueo_caja_id?: int|null,
@@ -239,6 +240,10 @@ class VentaService
 
             $datos = $this->resolverPago($datos, $total, $tipoPago);
 
+            $conTarjeta = $tipoPago === TipoPago::CONTADO && ((float) ($datos['monto_tarjeta'] ?? 0) > 0
+                || in_array($datos['forma_pago'] ?? null, [FormaPago::TARJETA, FormaPago::TARJETA->value], true));
+            $aprobacion = $conTarjeta ? self::normalizarAprobacion($datos['aprobacion_tarjeta'] ?? null) : null;
+
             // Se asigna DESPUÉS de validar: si algo más falla y la transacción hace rollback, el
             // NCF no se "quema" (el contador también se revierte). Todo tipo_comprobante de venta
             // —físico o electrónico— consume una secuencia real: la diferencia entre B y E es
@@ -267,6 +272,7 @@ class VentaService
                 'monto_tarjeta' => $datos['monto_tarjeta'] ?? null,
                 'monto_transferencia' => $datos['monto_transferencia'] ?? null,
                 'vuelto' => $datos['vuelto'] ?? null,
+                'aprobacion_tarjeta' => $aprobacion,
                 'arqueo_caja_id' => $datos['arqueo_caja_id'] ?? null,
                 'caja_id' => $cajaId,
                 'sucursal_id' => $sucursal->id,
@@ -440,6 +446,39 @@ class VentaService
         EnviarEcfJob::dispatch($venta)->afterCommit();
 
         return $venta->refresh();
+    }
+
+    /**
+     * Número de aprobación del voucher: opcional, letras y números, hasta 12 por tarjeta. El tope evita que
+     * alguien guarde el número de la tarjeta del cliente (13 a 19 dígitos), que nunca debe quedar en el sistema.
+     */
+    public static function normalizarAprobacion(mixed $valor): ?string
+    {
+        $codigos = is_scalar($valor) ? array_filter(array_map(trim(...), explode(',', (string) $valor)), 'filled') : [];
+
+        foreach ($codigos as $codigo) {
+            if (! preg_match('/^[A-Za-z0-9-]{1,12}$/', $codigo)) {
+                throw new VentaInvalidaException('El número de aprobación lleva solo letras y números, hasta 12. No escribas el número de la tarjeta.');
+            }
+        }
+
+        if (count($codigos) > 20) {
+            throw new VentaInvalidaException('Son demasiados números de aprobación para una sola factura.');
+        }
+
+        return $codigos === [] ? null : mb_strtoupper(implode(', ', $codigos));
+    }
+
+    /** Anota o corrige la aprobación después de cobrar. No toca montos ni lo enviado a la DGII. */
+    public function anotarAprobacion(Venta $venta, ?string $aprobacion): Venta
+    {
+        if (! $venta->conTarjeta()) {
+            throw new VentaInvalidaException('Esta venta no se pagó con tarjeta.');
+        }
+
+        $venta->update(['aprobacion_tarjeta' => self::normalizarAprobacion($aprobacion)]);
+
+        return $venta;
     }
 
     /**

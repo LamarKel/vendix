@@ -22,7 +22,7 @@
       <div x-cloak x-show="forma === 'varios'" class="ms-pila">
         <div class="ms-fila"><span>Personas</span><span class="ms-cant"><button type="button" x-on:click="personas = Math.max(2, pagos.length + (falta > 0 ? 1 : 0), personas - 1)" aria-label="Menos">&minus;</button><span x-text="personas"></span><button type="button" x-on:click="personas = Math.min(20, personas + 1)" aria-label="Más">+</button></span></div>
         <template x-for="(p, i) in pagos" x-bind:key="i">
-          <div class="ms-fila"><span><span x-text="i + 1"></span>. <span x-text="{ efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' }[p.forma]"></span> <span class="ms-gris" x-show="p.recibido > p.monto" x-text="'devuelta ' + dinero(n(p.recibido - p.monto))"></span></span>
+          <div class="ms-fila"><span><span x-text="i + 1"></span>. <span x-text="{ efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' }[p.forma]"></span> <span class="ms-gris" x-show="p.recibido > p.monto" x-text="'devuelta ' + dinero(n(p.recibido - p.monto))"></span> <span class="ms-gris" x-show="p.aprobacion" x-text="'aprob. ' + p.aprobacion"></span></span>
             <span><b class="ms-num" x-text="dinero(p.monto)"></b> <button type="button" class="ms-enlace" style="padding:.4rem" x-on:click="pagos.splice(i, 1)">Quitar</button></span></div>
         </template>
       </div>
@@ -45,7 +45,6 @@
       @endif
     </div>
     <div>
-      <button type="button" class="ms-monto" x-cloak x-show="forma === 'mixto'" x-on:click="campo = 'tarjeta'" x-bind:aria-pressed="campo === 'tarjeta' ? 'true' : 'false'"><span class="ms-gris">En tarjeta</span><b class="ms-num" x-text="tarjeta || '0'"></b></button>
       <div x-cloak x-show="forma === 'varios' && falta > 0" class="ms-pila">
         <div class="ms-fila"><b x-text="'Pago ' + (pagos.length + 1) + ' de ' + Math.max(personas, pagos.length + 1)"></b><span class="ms-gris">Falta <span class="ms-num" x-text="dinero(falta)"></span></span></div>
         <div class="ms-tres-f" role="radiogroup" aria-label="Cómo paga esta persona">
@@ -53,21 +52,25 @@
         </div>
         <button type="button" class="ms-monto" x-on:click="campo = 'cuota'" x-bind:aria-pressed="campo === 'cuota' ? 'true' : 'false'"><span class="ms-gris">Le toca pagar</span><b class="ms-num" x-text="cuota === '' ? toca.toFixed(2) : cuota"></b></button>
       </div>
+      <div x-cloak x-show="pideAprobacion"><div style="display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.5rem">
+        <button type="button" class="ms-monto" x-cloak x-show="forma === 'mixto'" x-on:click="campo = 'tarjeta'" x-bind:aria-pressed="campo === 'tarjeta' ? 'true' : 'false'"><span class="ms-gris">En tarjeta</span><b class="ms-num" x-text="tarjeta || '0'"></b></button>
+        <button type="button" class="ms-monto" x-cloak x-show="pideAprobacion" x-on:click="campo = 'aprobacion'" x-bind:aria-pressed="campo === 'aprobacion' ? 'true' : 'false'"><span class="ms-gris"><span x-text="forma === 'mixto' ? 'Aprobación' : 'Aprobación del voucher'"></span></span><b class="ms-num" x-bind:style="aprobacion ? '' : 'font-size:.95rem;font-weight:400;color:var(--gris)'" x-text="aprobacion || 'Opcional'"></b></button>
+      </div></div>
       <button type="button" class="ms-monto" x-show="conMonto && (forma !== 'varios' || con === 'efectivo')" x-on:click="campo = 'efectivo'" x-bind:aria-pressed="campo === 'efectivo' ? 'true' : 'false'"><span class="ms-gris">Efectivo recibido</span><b class="ms-num" x-text="efectivo || (forma === 'varios' ? 'Exacto' : '0')">0</b></button>
       <div class="ms-fila" x-cloak x-show="forma === 'varios' && falta > 0 && (cambio !== 0 || toca > falta)" aria-live="polite"><span class="ms-gris" x-text="toca > falta ? 'Pasa de lo que falta' : (cambio < 0 ? 'Le falta' : 'Devuelta')"></span><b class="ms-num" x-bind:style="cambio < 0 || toca > falta ? 'color:#B42318' : 'color:var(--verde)'" x-text="dinero(Math.abs(toca > falta ? toca - falta : cambio))"></b></div>
       <div class="ms-fila" x-show="conMonto && forma !== 'varios'" style="min-height:1.8rem" aria-live="polite">
         <span class="ms-gris" x-text="dif < 0 ? 'Falta' : 'Devuelta'">Falta</span>
         <b class="ms-num" style="font-size:1.2rem" x-bind:style="dif < 0 ? 'color:#B42318' : 'color:var(--verde)'" x-text="dinero(Math.abs(dif))"></b>
       </div>
-      <div class="ms-teclas" x-show="conMonto">
+      <div class="ms-teclas" x-show="conMonto || pideAprobacion">
         @foreach (['7', '8', '9', 500, '4', '5', '6', 1000, '1', '2', '3', 2000, '.', '0', 'borrar', 'exacto'] as $t)
-          @if (is_int($t))<button type="button" class="ms-bill" x-on:click="poner({{ $t }})">{{ number_format($t) }}</button>
-          @elseif ($t === 'exacto')<button type="button" class="ms-bill" x-on:click="exacto()">Exacto</button>
+          @if (is_int($t))<button type="button" class="ms-bill" x-bind:disabled="campo === 'aprobacion'" x-on:click="poner({{ $t }})">{{ number_format($t) }}</button>
+          @elseif ($t === 'exacto')<button type="button" class="ms-bill" x-bind:disabled="campo === 'aprobacion'" x-on:click="exacto()">Exacto</button>
           @elseif ($t === 'borrar')<button type="button" x-on:click="tecla('borrar')" aria-label="Borrar"><x-filament::icon icon="heroicon-o-backspace" style="width:24px;height:24px;margin:auto" /></button>
           @else<button type="button" x-on:click="tecla('{{ $t }}')">{{ $t }}</button>@endif
         @endforeach
       </div>
-      <p class="ms-vacio" x-cloak x-show="! conMonto" style="flex:1;align-content:center" x-text="forma === 'varios' ? 'Ya pagaron todos. Dale a Cobrar para sacar la factura.' : 'Se cobra el total completo.'"></p>
+      <p class="ms-vacio" x-cloak x-show="! conMonto && ! pideAprobacion" style="flex:1;align-content:center" x-text="forma === 'varios' ? 'Ya pagaron todos. Dale a Cobrar para sacar la factura.' : 'Se cobra el total completo.'"></p>
       <button type="button" class="ms-btn ms-btn-p" style="min-height:50px;font-size:1.05rem;flex-shrink:0" x-bind:disabled="enviando || ! (forma === 'varios' && falta > 0 ? pagoListo : listo)" x-on:click="seguir()" x-text="enviando ? 'Cobrando...' : (forma === 'varios' && falta > 0 ? 'Agregar pago' : 'Cobrar')">Cobrar</button>
     </div>
   </div>

@@ -400,6 +400,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
         $this->fechaLimitePago = '';
         $this->montoEfectivo = '';
         $this->montoTarjeta = '';
+        $this->aprobacionTarjeta = '';
         $this->lineaSeleccionada = null;
         $this->quitarCliente();
         $this->recalcularTotales();

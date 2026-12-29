@@ -830,7 +830,7 @@ class Mesas extends Page
 
             return $s->cobrar($this->empresa(), (int) $this->comandaId, auth()->user(), [
                 'cuenta' => $this->cuentaCobro, 'pagos' => is_array($pago['pagos'] ?? null) ? $pago['pagos'] : [],
-                'forma_pago' => (string) $dato('forma_pago'), 'efectivo' => $dato('efectivo'), 'tarjeta' => $dato('tarjeta'),
+                'forma_pago' => (string) $dato('forma_pago'), 'efectivo' => $dato('efectivo'), 'tarjeta' => $dato('tarjeta'), 'aprobacion' => $dato('aprobacion'),
                 'comprobante' => $comprobante, 'cliente_id' => $dato('cliente_id') === null ? null : (int) $dato('cliente_id'),
                 'turno_id' => $dato('turno_id') === null ? null : (int) $dato('turno_id'),
                 'cobra_motorista' => (bool) ($pago['cobra_motorista'] ?? false),

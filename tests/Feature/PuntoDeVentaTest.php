@@ -20,7 +20,10 @@ use App\Models\User;
 use App\Models\Venta;
 use App\Services\ArqueoCajaService;
 use App\Services\Dgii\DgiiGatewayInterface;
+use App\Services\RolesEmpresaService;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\Support\GatewayStub;
@@ -358,9 +361,12 @@ class PuntoDeVentaTest extends TestCase
             ->call('agregarProducto', $producto->id)
             ->set('tipoComprobante', TipoComprobante::FACTURA_CONSUMO->value)
             ->set('formaPago', 'tarjeta')
-            ->call('cobrar');
+            ->set('aprobacionTarjeta', ' 98a76 ')
+            ->call('cobrar')
+            ->assertSet('aprobacionTarjeta', '');
 
         $this->assertSame('tarjeta', Venta::first()->forma_pago->value);
+        $this->assertSame('98A76', Venta::first()->aprobacion_tarjeta);
         $this->assertSame(OrigenVenta::POS, Venta::first()->origen);
     }
 
@@ -543,7 +549,7 @@ class PuntoDeVentaTest extends TestCase
         $producto = $this->producto();
         $descuento = Descuento::create(['empresa_id' => $this->empresaDefault->id, 'nombre' => 'Empleado', 'porcentaje' => 10, 'activo' => true]);
         $cajero = $this->vendedor();
-        $cajero->update(['pin_autorizacion' => \Illuminate\Support\Facades\Hash::make('9999')]);
+        $cajero->update(['pin_autorizacion' => Hash::make('9999')]);
 
         Livewire::actingAs($cajero)
             ->test(PuntoDeVenta::class)
@@ -570,13 +576,13 @@ class PuntoDeVentaTest extends TestCase
         $pos->call('autorizarDescuento', '4321')->assertSet('descuentoAutorizadoPor', null);
     }
 
-    private ?\App\Models\User $supervisor = null;
+    private ?User $supervisor = null;
 
-    private function supervisorConPin(string $pin): \App\Models\User
+    private function supervisorConPin(string $pin): User
     {
-        $this->seed(\Database\Seeders\RolePermissionSeeder::class);
-        $this->supervisor = \App\Models\User::factory()->create(['empresa_id' => $this->empresaDefault->id, 'name' => 'Supervisora Rosa', 'pin_autorizacion' => \Illuminate\Support\Facades\Hash::make($pin)]);
-        app(\App\Services\RolesEmpresaService::class)->asignarAdministrador($this->supervisor, $this->empresaDefault);
+        $this->seed(RolePermissionSeeder::class);
+        $this->supervisor = User::factory()->create(['empresa_id' => $this->empresaDefault->id, 'name' => 'Supervisora Rosa', 'pin_autorizacion' => Hash::make($pin)]);
+        app(RolesEmpresaService::class)->asignarAdministrador($this->supervisor, $this->empresaDefault);
 
         return $this->supervisor;
     }

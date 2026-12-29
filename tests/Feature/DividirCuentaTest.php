@@ -9,8 +9,10 @@ use App\Enums\FormaPago;
 use App\Enums\PerfilEmpresa;
 use App\Enums\TasaItbis;
 use App\Enums\TipoProducto;
+use App\Exceptions\VentaInvalidaException;
 use App\Filament\Pages\Mesas;
 use App\Models\AreaRestaurante;
+use App\Models\ArqueoCaja;
 use App\Models\Comanda;
 use App\Models\Empresa;
 use App\Models\Mesa;
@@ -166,7 +168,7 @@ class DividirCuentaTest extends TestCase
     {
         try {
             $intento();
-        } catch (RuntimeException) {
+        } catch (RuntimeException|VentaInvalidaException) {
             $this->assertSame(0, Venta::count());
 
             return;
@@ -302,5 +304,37 @@ class DividirCuentaTest extends TestCase
         (require database_path('migrations/2026_12_29_000005_permiso_dividir_cuenta.php'))->up();
         $con = Role::where('empresa_id', $this->empresa->id)->whereHas('permissions', fn ($q) => $q->where('name', 'comandas.dividir'))->orderBy('name')->pluck('name')->all();
         $this->assertSame(['Administrador', 'Cajera', 'Mesero', 'Vendedor'], $con);
+    }
+
+    public function test_numero_de_aprobacion_de_la_tarjeta(): void
+    {
+        $c = $this->cuenta();
+        $total = (float) $c->fresh()->total;
+        $venta = $this->servicio->cobrar($this->empresa, $c->id, $this->admin, $this->pago(['forma_pago' => 'varios', 'pagos' => [
+            ['forma' => 'tarjeta', 'monto' => 100, 'aprobacion' => '012345'],
+            ['forma' => 'tarjeta', 'monto' => 100, 'aprobacion' => 'a9b7'],
+            ['forma' => 'efectivo', 'monto' => $total - 200, 'aprobacion' => '777'],
+        ]]))['venta']->fresh();
+
+        $this->assertSame('012345, A9B7', $venta->aprobacion_tarjeta);
+        $this->assertSame('012345, A9B7', FacturaImpresa::pago($venta)['Aprobación']);
+
+        // En el cierre sale para cuadrar con el verifone.
+        $arqueo = ArqueoCaja::sole();
+        $servicio = app(ArqueoCajaService::class);
+        $html = view('arqueos-caja.arqueo', ['arqueo' => $arqueo, 'empresa' => $this->empresa, 'r' => $servicio->resumen($arqueo), 'tarjetas' => $servicio->cobrosConTarjeta($arqueo)])->render();
+        $this->assertStringContainsString('012345, A9B7', $html);
+        $this->assertStringContainsString('200.00', $html);
+    }
+
+    public function test_no_deja_guardar_el_numero_de_la_tarjeta(): void
+    {
+        $c = $this->cuenta();
+        $this->falla(fn () => $this->servicio->cobrar($this->empresa, $c->id, $this->admin, $this->pago(['forma_pago' => 'tarjeta', 'aprobacion' => '4111111111111111'])));
+        $this->assertSame(0, Venta::count());
+
+        // Es opcional, y en efectivo no se guarda.
+        $venta = $this->servicio->cobrar($this->empresa, $c->id, $this->admin, $this->pago(['aprobacion' => '123']))['venta'];
+        $this->assertNull($venta->fresh()->aprobacion_tarjeta);
     }
 }

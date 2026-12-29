@@ -121,6 +121,7 @@
     .ms-monto b { font-family: Manrope, Inter, sans-serif; font-size: 1.45rem; } .ms-monto[aria-pressed="true"] { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); }
     .ms-teclas { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(44px, 1fr); gap: .4rem; }
     .ms-teclas button { background: #fff; border: 1px solid #D3D8DD; border-radius: 6px; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; } .ms-teclas button:active { background: #E3E8EA; }
+    .ms-teclas button:disabled { opacity: .35; }
     .ms-teclas .ms-bill { font-size: .95rem; color: var(--verde); }
     .ms-billetes { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; } .ms-billetes .ms-op { min-height: 42px; }
     .ms-teclas.ms-tres { grid-template-columns: repeat(3, 1fr); }
@@ -170,27 +171,29 @@
 
     // Cobro: el monto se teclea en pantalla (o con un teclado físico). El servidor vuelve a calcular todo.
     window.cobroMesa ??= (d) => ({
-      total: d.total, forma: d.personas ? 'varios' : 'efectivo', personas: d.personas || 2, pagos: [], con: 'efectivo', cuota: '', campo: 'efectivo', efectivo: '', tarjeta: '', comprobante: d.comprobante,
+      total: d.total, forma: d.personas ? 'varios' : 'efectivo', personas: d.personas || 2, pagos: [], con: 'efectivo', cuota: '', campo: 'efectivo', efectivo: '', tarjeta: '', aprobacion: '', comprobante: d.comprobante,
       cliente: null, buscando: false, texto: '', clientes: [], turno: '', cobraMotorista: true, enviando: false, puesto: false,
       n(v) { return Math.round((parseFloat(v) || 0) * 100) / 100; },
       dinero(v) { return 'RD$ ' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
       get conMonto() { return ['efectivo', 'mixto'].includes(this.forma) || (this.forma === 'varios' && this.falta > 0); },
+      get pideAprobacion() { return ['tarjeta', 'mixto'].includes(this.forma) || (this.forma === 'varios' && this.falta > 0 && this.con === 'tarjeta'); },
       // Entre varios: lo que le toca al que sigue es lo que falta entre los que faltan; se puede cambiar.
       get falta() { return this.n(this.total - this.pagos.reduce((s, p) => s + p.monto, 0)); },
       get toca() { return this.cuota === '' ? this.n(this.falta / Math.max(1, this.personas - this.pagos.length)) : this.n(this.cuota); },
       get cambio() { return this.con === 'efectivo' && this.efectivo !== '' ? this.n(this.n(this.efectivo) - this.toca) : 0; },
       get pagoListo() { return this.toca > 0 && this.toca <= this.falta && this.cambio >= 0; },
-      conForma(f) { this.con = f; this.efectivo = ''; this.campo = f === 'efectivo' ? 'efectivo' : 'cuota'; },
+      conForma(f) { this.con = f; this.efectivo = this.aprobacion = ''; this.campo = f === 'efectivo' ? 'efectivo' : 'cuota'; },
       agregarPago() {
         if (! this.pagoListo) return;
-        this.pagos.push({ forma: this.con, monto: this.toca, recibido: this.con === 'efectivo' && this.efectivo !== '' ? this.n(this.efectivo) : null });
+        this.pagos.push({ forma: this.con, monto: this.toca, recibido: this.con === 'efectivo' && this.efectivo !== '' ? this.n(this.efectivo) : null, aprobacion: this.con === 'tarjeta' ? this.aprobacion : '' });
         this.cuota = ''; this.puesto = false; this.conForma('efectivo');
       },
       seguir() { return this.forma === 'varios' && this.falta > 0 ? this.agregarPago() : this.cobrar(); },
       get dif() { return this.n(this.n(this.efectivo) + (this.forma === 'mixto' ? this.n(this.tarjeta) : 0) - this.total); },
       get listo() { if (this.forma === 'varios') return this.falta === 0 && this.pagos.length > 0; return ! this.conMonto || (this.dif >= 0 && (this.forma !== 'mixto' || (this.n(this.tarjeta) > 0 && this.n(this.tarjeta) <= this.total))); },
-      elegir(f) { this.forma = f; this.campo = f === 'mixto' ? 'tarjeta' : 'efectivo'; this.efectivo = this.tarjeta = this.cuota = ''; this.pagos = []; this.con = 'efectivo'; this.puesto = false; },
+      elegir(f) { this.forma = f; this.campo = f === 'mixto' ? 'tarjeta' : (f === 'tarjeta' ? 'aprobacion' : 'efectivo'); this.efectivo = this.tarjeta = this.aprobacion = this.cuota = ''; this.pagos = []; this.con = 'efectivo'; this.puesto = false; },
       tecla(t) {
+        if (this.campo === 'aprobacion') { this.aprobacion = t === 'borrar' ? this.aprobacion.slice(0, -1) : (t !== '.' && this.aprobacion.length < 12 ? this.aprobacion + t : this.aprobacion); return; }
         // Después de un billete o de Exacto, un número empieza de nuevo.
         let v = this.puesto ? '' : this[this.campo];
         this.puesto = false;
@@ -204,7 +207,8 @@
       teclado(e) {
         if (this.buscando || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
         if (e.key === 'Enter') { e.preventDefault(); this.seguir(); }
-        else if (! this.conMonto) return;
+        else if (! this.conMonto && ! this.pideAprobacion) return;
+        else if (this.campo === 'aprobacion' && /^[a-z]$/i.test(e.key) && ! e.ctrlKey && ! e.metaKey) this.tecla(e.key.toUpperCase());
         else if (/^[0-9.]$/.test(e.key)) this.tecla(e.key);
         else if (e.key === 'Backspace') this.tecla('borrar');
       },
@@ -213,7 +217,7 @@
         if (! this.listo || this.enviando) return;
         this.enviando = true;
         try {
-          await this.$wire.cobrar({ forma_pago: this.forma, pagos: this.forma === 'varios' ? this.pagos : [], efectivo: this.efectivo, tarjeta: this.tarjeta, comprobante: this.comprobante,
+          await this.$wire.cobrar({ forma_pago: this.forma, pagos: this.forma === 'varios' ? this.pagos : [], efectivo: this.efectivo, tarjeta: this.tarjeta, aprobacion: this.aprobacion, comprobante: this.comprobante,
             cliente_id: this.cliente?.id ?? null, turno_id: this.turno, cobra_motorista: this.turno !== '' && this.cobraMotorista });
         } finally { this.enviando = false; }
       },

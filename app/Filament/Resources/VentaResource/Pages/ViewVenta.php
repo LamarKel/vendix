@@ -13,6 +13,7 @@ class ViewVenta extends ViewRecord
     {
         return [
             VentaResource::refrescarEstadoAction(),
+            VentaResource::aprobacionTarjetaAction(),
             VentaResource::reintentarEnvioAction(),
             VentaResource::reemitirRechazadaAction(),
         ];

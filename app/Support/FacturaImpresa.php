@@ -152,6 +152,7 @@ final class FacturaImpresa
             'Forma de pago' => $mixto ? 'Mixto' : $venta->forma_pago->etiqueta(),
             $mixto ? 'Efectivo' : 'Recibido' => $mixto || $venta->forma_pago === FormaPago::EFECTIVO ? $n($venta->monto_efectivo) : null,
             'Tarjeta' => $mixto ? $n($venta->monto_tarjeta) : null,
+            'Aprobación' => $venta->aprobacion_tarjeta,
             'Transferencia' => $mixto ? $n($venta->monto_transferencia) : null,
             'Devuelta' => $n($venta->vuelto),
         ], 'filled');

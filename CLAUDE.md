@@ -229,6 +229,10 @@ PIN de un supervisor (queda en `autorizado_por`). Acción `movimientoCaja` en lo
 (`revisarCierre()` / `desgloseCierre()`, vista `filament/arqueo/revision`), y puede contar otra vez; la diferencia del primer
 conteo queda en `primera_diferencia` y la ve el dueño en el arqueo. El PDF del arqueo es el Z (cerrado) o el corte X (abierto).
 
+Tarjeta: el sistema no pasa la tarjeta (eso es del verifone); solo anota `ventas.aprobacion_tarjeta` (opcional, un código por tarjeta
+separados por coma). `VentaService::normalizarAprobacion()` rechaza más de 12 caracteres para que nadie guarde el número de la tarjeta.
+Sale en la factura y en el cierre (`ArqueoCajaService::cobrosConTarjeta()`); se corrige con `anotarAprobacion()`.
+
 ### Delivery (colmado/minimarket)
 
 `App\Services\DeliveryService` + página Ventas → Delivery (`Modulo::VENTAS_DELIVERY`). El motorista

@@ -34,7 +34,7 @@ class Venta extends Model
         'origen',
         'empresa_id', 'numero', 'sucursal_id', 'cliente_id', 'user_id', 'tipo_comprobante', 'ncf', 'ncf_modifica',
         'venta_modificada_id', 'tipo_pago', 'fecha_limite_pago',
-        'forma_pago', 'monto_efectivo', 'monto_tarjeta', 'monto_transferencia', 'vuelto',
+        'forma_pago', 'monto_efectivo', 'monto_tarjeta', 'monto_transferencia', 'vuelto', 'aprobacion_tarjeta',
         'arqueo_caja_id', 'caja_id',
         'fecha', 'moneda', 'tasa_cambio',
         'subtotal', 'descuento', 'descuento_id', 'descuento_autorizado_por', 'descuento_porcentaje',
@@ -202,6 +202,12 @@ class Venta extends Model
         return $this->tipo_comprobante?->esElectronico() ?? false;
     }
 
+    /** Pagada, toda o en parte, con tarjeta. */
+    public function conTarjeta(): bool
+    {
+        return ! $this->esACredito() && ($this->forma_pago === FormaPago::TARJETA || (float) $this->monto_tarjeta > 0);
+    }
+
     /**
      * Rechazada por la DGII (llegó al PAC/API: tiene pac_id). Ese e-NCF ya no se puede usar: se
      * vuelve a emitir con otro número. Un rechazo del propio ERP antes de enviar (falta la URL
@@ -273,7 +279,7 @@ class Venta extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['cliente_id', 'tipo_comprobante', 'ncf', 'total', 'estado', 'estado_fiscal', 'motivo_anulacion'])
+            ->logOnly(['cliente_id', 'tipo_comprobante', 'ncf', 'total', 'estado', 'estado_fiscal', 'motivo_anulacion', 'aprobacion_tarjeta'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->useLogName('Ventas');

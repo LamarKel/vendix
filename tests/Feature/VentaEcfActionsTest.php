@@ -174,4 +174,19 @@ class VentaEcfActionsTest extends TestCase
         $this->assertCount(1, $alertas);
         $this->assertStringContainsString('72', json_encode($alertas));
     }
+
+    public function test_se_anota_la_aprobacion_despues_de_cobrar(): void
+    {
+        $venta = $this->crearVentaAceptada();
+        $usuario = $this->usuarioConPermisos(['ventas.ver', 'ventas.anular']);
+        Livewire::actingAs($usuario)->test(ListVentas::class)->assertTableActionHidden('aprobacionTarjeta', $venta);
+
+        $venta->update(['forma_pago' => 'tarjeta']);
+        Livewire::actingAs($this->usuarioConPermisos(['ventas.ver']))->test(ListVentas::class)->assertTableActionHidden('aprobacionTarjeta', $venta);
+        $pantalla = Livewire::actingAs($usuario)->test(ListVentas::class);
+        $pantalla->callTableAction('aprobacionTarjeta', $venta, ['aprobacion' => '4111111111111111']);
+        $this->assertNull($venta->fresh()->aprobacion_tarjeta);
+        $pantalla->callTableAction('aprobacionTarjeta', $venta, ['aprobacion' => '55501']);
+        $this->assertSame('55501', $venta->fresh()->aprobacion_tarjeta);
+    }
 }

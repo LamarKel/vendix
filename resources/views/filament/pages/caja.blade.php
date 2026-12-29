@@ -431,6 +431,13 @@
               @endif
             @endif
 
+            @if (! $ventaACredito && in_array($formaPago, [\App\Enums\FormaPago::TARJETA->value, \App\Enums\FormaPago::MIXTO->value], true))
+              <div class="mt-2">
+                <label class="form-label">Número de aprobación (opcional)</label>
+                <input type="text" maxlength="12" autocomplete="off" class="form-input" wire:model.blur="aprobacionTarjeta" placeholder="El que sale en el voucher" />
+              </div>
+            @endif
+
             <div class="mt-2">
               <label class="form-label">
                 <input type="checkbox" wire:model.live="ventaACredito" />

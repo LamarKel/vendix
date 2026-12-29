@@ -114,6 +114,10 @@ class VentaResource extends Resource
                         ->badge()
                         ->formatStateUsing(fn (EstadoFiscal $state) => self::etiquetaEstadoFiscal($state))
                         ->color(fn (EstadoFiscal $state) => self::colorEstadoFiscal($state)),
+                    TextEntry::make('aprobacion_tarjeta')
+                        ->label('Aprobación de tarjeta')
+                        ->placeholder('Sin anotar')
+                        ->visible(fn (Venta $record) => $record->conTarjeta()),
                     TextEntry::make('motivo_anulacion')
                         ->label('Motivo de anulación')
                         ->visible(fn (Venta $record) => $record->estaAnulada())
@@ -576,6 +580,7 @@ class VentaResource extends Resource
                         && (auth()->user()?->can('ventas.devolucion') ?? false)),
 
                 self::refrescarEstadoAction(),
+                self::aprobacionTarjetaAction(),
                 self::reintentarEnvioAction(),
                 self::reemitirRechazadaAction(),
             ])
@@ -651,6 +656,33 @@ class VentaResource extends Resource
                     ->title('Estado fiscal actualizado: '.self::etiquetaEstadoFiscal($record->estado_fiscal))
                     ->success()
                     ->send();
+            });
+    }
+
+    /** Para lo que se quedó sin anotar o se anotó mal al cobrar: quien la cobró o quien administra. */
+    public static function aprobacionTarjetaAction(): Action
+    {
+        return Action::make('aprobacionTarjeta')
+            ->label('Aprobación de tarjeta')
+            ->icon('heroicon-o-credit-card')
+            ->color('gray')
+            ->visible(fn (Venta $record): bool => $record->conTarjeta() && ! $record->estaAnulada()
+                && ($record->user_id === auth()->id() || (auth()->user()?->can('ventas.anular') ?? false)))
+            ->modalWidth('sm')
+            ->fillForm(fn (Venta $record): array => ['aprobacion' => $record->aprobacion_tarjeta])
+            ->schema([
+                TextInput::make('aprobacion')
+                    ->label('Número de aprobación')
+                    ->helperText('El que sale en el voucher. No escribas el número de la tarjeta.')
+                    ->maxLength(300),
+            ])
+            ->action(function (Venta $record, array $data): void {
+                try {
+                    app(VentaService::class)->anotarAprobacion($record, $data['aprobacion']);
+                    Notification::make()->title('Aprobación guardada')->success()->send();
+                } catch (VentaInvalidaException $e) {
+                    Notification::make()->title(MensajeError::para($e))->danger()->send();
+                }
             });
     }
 

@@ -532,11 +532,19 @@ class ComandaService
         ])->all();
     }
 
+    /** Desglose de la cuenta como se cobrará. @return array<string, string> */
+    public function totales(Comanda $comanda): array
+    {
+        $lineas = $this->lineasParaVenta($comanda);
+
+        return $lineas === [] ? ['subtotal' => '0.00', 'total_itbis' => '0.00', 'total' => '0.00']
+            : $this->ventas->previsualizar(['lineas' => $lineas], $comanda->empresa);
+    }
+
     /** Total con ITBIS según la empresa: el mismo que se cobrará. */
     private function recalcular(Comanda $comanda): void
     {
-        $lineas = $this->lineasParaVenta($comanda);
-        $comanda->total = $lineas === [] ? '0.00' : $this->ventas->previsualizar(['lineas' => $lineas], $comanda->empresa)['total'];
+        $comanda->total = $this->totales($comanda)['total'];
         $comanda->save();
     }
 

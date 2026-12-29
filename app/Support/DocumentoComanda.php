@@ -32,6 +32,8 @@ final class DocumentoComanda
         public readonly array $lineas,
         public readonly ?string $total,
         public readonly ?string $pie,
+        /** @var array<string, string> Del subtotal al total; vacío si no hay ITBIS que explicar. */
+        public readonly array $resumen = [],
     ) {}
 
     public static function cocina(Comanda $comanda, int $envio, bool $reimpresion = false): self
@@ -75,7 +77,19 @@ final class DocumentoComanda
             self::lineas($comanda->detalles()->whereNull('anulado_en')->get(), true),
             number_format((float) $comanda->total, 2),
             'Esta cuenta no es un comprobante fiscal.',
+            self::resumen($comanda),
         );
+    }
+
+    /** @return array<string, string> */
+    private static function resumen(Comanda $comanda): array
+    {
+        $t = app(\App\Services\ComandaService::class)->totales($comanda);
+
+        return (float) $t['total_itbis'] <= 0 ? [] : [
+            'Monto bruto' => number_format((float) $t['subtotal'], 2),
+            'ITBIS' => number_format((float) $t['total_itbis'], 2),
+        ];
     }
 
     /** @return array<int, string> */

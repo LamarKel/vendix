@@ -238,8 +238,15 @@ class VentaResource extends Resource
                     ->dateTime('d/m/Y H:i')
                     ->sortable(),
 
+                TextColumn::make('numero')
+                    ->label('Factura')
+                    ->formatStateUsing(fn (Venta $record): ?string => $record->numeroTexto())
+                    ->searchable(query: fn (Builder $query, string $search): Builder => ctype_digit($search) && strlen($search) <= 9
+                        ? $query->orWhere('ventas.numero', (int) $search) : $query)
+                    ->sortable(),
+
                 TextColumn::make('ncf')
-                    ->label('e-NCF')
+                    ->label('NCF')
                     ->searchable()
                     ->placeholder('—'),
 

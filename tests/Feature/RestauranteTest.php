@@ -294,6 +294,7 @@ class RestauranteTest extends TestCase
         $this->assertSame('Mesa 1 + 2 + 3', $comanda->fresh()->titulo());
         $this->assertSame($comanda->id, $dos->fresh()->cuenta()->id);
         $this->servicio->enviar($this->empresa, $comanda->id, $this->mesero);
+        $this->assertSame(['Monto bruto' => '100.00', 'ITBIS' => '18.00'], DocumentoComanda::cuenta($comanda->fresh())->resumen);
         $this->assertSame('Mesa 1 + 2 + 3', DocumentoComanda::cocina($comanda->fresh(), 1)->titulo);
 
         foreach ([fn () => $this->servicio->abrirMesa($this->empresa, $dos->id, $this->mesero), fn () => $this->servicio->mover($this->empresa, $comanda->id, $this->mesero, $tres->id)] as $malo) {

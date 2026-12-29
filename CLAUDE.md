@@ -318,6 +318,15 @@ columnas no guardan zona: una fecha externa con zona (PAC, licencia, respaldo) p
 segundo parámetro. La migración `fechas_a_hora_dominicana` convirtió lo guardado (no se revierte: hacer
 respaldo antes). Con PC de respaldo, actualizar primero el VPS y enseguida la PC.
 
+### Factura impresa
+
+`App\Support\FacturaImpresa` es la única fuente de lo que dice una factura (negocio, datos, totales, pago) para el
+PDF, el ticket del navegador y la térmica: un dato nuevo se agrega ahí. Monto bruto = `ventas.subtotal` (sin ITBIS, antes
+del descuento); el ITBIS sale siempre, aunque sea 0. `ventas.numero` = número de factura corrido por empresa
+(`Venta::creating`, con candado de asesoría); al usuario se le muestra `Venta::referencia()`, no el id. Una PC de respaldo
+no numera: lo hace el VPS al recibir la venta. El logo se imprime en la térmica como imagen (`logoTermico()`); si falla, el
+ticket sale sin él.
+
 ### Origen de cada venta
 
 - `ventas.origen` (`App\Enums\OrigenVenta`): pantalla o flujo que cobró (POS, POS táctil,

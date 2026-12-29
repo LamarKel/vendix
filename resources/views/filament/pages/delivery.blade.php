@@ -55,7 +55,7 @@
             <div class="dl-ent" wire:key="ent-{{ $e->id }}">
               <div class="dl-fila">
                 <span><strong>{{ $e->cliente_nombre ?: $e->venta?->nombreCliente() }}</strong>
-                  <span class="dl-muted">{{ $e->venta?->ncf ?? '#'.$e->venta_id }}</span></span>
+                  <span class="dl-muted">{{ $e->venta?->referencia() }}</span></span>
                 <span class="dl-badge dl-{{ $e->estado->value }}">{{ $e->estado->etiqueta() }}</span>
               </div>
               <div class="dl-muted">{{ $e->direccion }}@if ($e->telefono) · {{ $e->telefono }}@endif</div>

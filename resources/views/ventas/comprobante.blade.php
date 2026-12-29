@@ -3,13 +3,13 @@
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>Comprobante {{ $venta->ncf }}</title>
+    <title>Factura {{ $venta->referencia() }}</title>
     @include('pdf._estilos')
 </head>
 <body>
     <div class="pie">
         <table><tr>
-            <td>{{ $nombreEmpresaPdf }} · {{ $venta->ncf }}</td>
+            <td>{{ $nombreEmpresaPdf }} · {{ $venta->referencia() }}</td>
             <td style="text-align: right;">Generado con Vendix</td>
         </tr></table>
     </div>
@@ -19,13 +19,9 @@
     @endif
 
     @include('pdf._encabezado', [
-        'titulo' => mb_strtoupper($venta->etiquetaComprobante()),
-        'numero' => $venta->ncf,
-        'datos' => [
-            'Fecha' => $venta->fecha->format('d/m/Y h:i A'),
-            'Forma de pago' => $venta->forma_pago?->etiqueta(),
-            'Atendido por' => $venta->user?->name,
-        ],
+        'titulo' => mb_strtoupper(\App\Support\FacturaImpresa::titulo($venta)),
+        'numero' => $venta->referencia(),
+        'datos' => \App\Support\FacturaImpresa::datos($venta),
     ])
 
     <table class="bloque">
@@ -40,8 +36,14 @@
                 </div>
             </td>
             <td style="width: 42%;">
-                <p class="etiqueta">Moneda</p>
-                <div class="caja"><p class="fuerte">{{ $venta->moneda === 'DOP' ? 'Pesos dominicanos (RD$)' : $venta->moneda }}</p></div>
+                <p class="etiqueta">Pago</p>
+                <div class="caja">
+                    @forelse (\App\Support\FacturaImpresa::pago($venta) as $etiqueta => $valor)
+                        <p class="emp-dato">{{ $etiqueta }}: <b>{{ $valor }}</b></p>
+                    @empty
+                        <p class="fuerte">{{ $venta->esACredito() ? 'A crédito' : 'Contado' }}</p>
+                    @endforelse
+                </div>
             </td>
         </tr>
     </table>
@@ -97,23 +99,10 @@
             </td>
             <td style="width: 42%;">
                 <table class="totales">
-                    <tr><td>Subtotal</td><td class="num">{{ number_format((float) $venta->subtotalNeto(), 2) }}</td></tr>
-                    @if ((float) $venta->descuento > 0)
-                        <tr><td>Descuento (incluido en líneas)</td><td class="num">-{{ number_format((float) $venta->descuento, 2) }}</td></tr>
-                    @endif
-                    @if ((float) $venta->monto_gravado_0 > 0)
-                        <tr><td>Gravado 0%</td><td class="num">{{ number_format((float) $venta->monto_gravado_0, 2) }}</td></tr>
-                    @endif
-                    @if ((float) $venta->monto_exento > 0)
-                        <tr><td>Monto exento</td><td class="num">{{ number_format((float) $venta->monto_exento, 2) }}</td></tr>
-                    @endif
-                    @if ((float) $venta->itbis_18 > 0)
-                        <tr><td>ITBIS 18%</td><td class="num">{{ number_format((float) $venta->itbis_18, 2) }}</td></tr>
-                    @endif
-                    @if ((float) $venta->itbis_16 > 0)
-                        <tr><td>ITBIS 16%</td><td class="num">{{ number_format((float) $venta->itbis_16, 2) }}</td></tr>
-                    @endif
-                    <tr class="gran"><td>TOTAL {{ $venta->moneda === 'DOP' ? 'RD$' : $venta->moneda }}</td><td class="num">{{ number_format((float) $venta->total, 2) }}</td></tr>
+                    @foreach (\App\Support\FacturaImpresa::totales($venta) as $etiqueta => $valor)
+                        <tr><td>{{ $etiqueta }}</td><td class="num">{{ $valor }}</td></tr>
+                    @endforeach
+                    <tr class="gran"><td>TOTAL {{ \App\Support\FacturaImpresa::simbolo($venta) }}</td><td class="num">{{ number_format((float) $venta->total, 2) }}</td></tr>
                 </table>
             </td>
         </tr>

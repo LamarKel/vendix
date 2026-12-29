@@ -27,6 +27,7 @@ class VentaTicketController extends Controller
         return view('ventas.ticket', [
             'venta' => $venta,
             'empresa' => $venta->empresa,
+            'logo' => \App\Support\EstiloPdf::para($venta->empresa)['logoPdf'],
             'anchoPapel' => AnchoPapel::tryFrom((string) $request->query('ancho')) ?? AnchoPapel::MM80,
             'qrTimbre' => \App\Support\RepresentacionImpresa::qrBase64($venta),
             'leyendaFiscal' => \App\Support\RepresentacionImpresa::leyenda($venta),

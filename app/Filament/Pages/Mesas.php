@@ -673,7 +673,7 @@ class Mesas extends Page
                 $impresion = app(ImpresionService::class);
                 $this->despachar(
                     $impresion->imprimirTicket($venta, $previsualizar ? null : $impresion->resolverImpresora(ModuloImpresion::FACTURACION, auth()->user())),
-                    'Venta '.($venta->ncf ?? '#'.$venta->id).' cobrada'.((float) $venta->vuelto > 0 ? '. Devuelta: RD$ '.number_format((float) $venta->vuelto, 2) : ''),
+                    'Factura '.$venta->referencia().' cobrada'.((float) $venta->vuelto > 0 ? '. Devuelta: RD$ '.number_format((float) $venta->vuelto, 2) : ''),
                 );
             });
     }

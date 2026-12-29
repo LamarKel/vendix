@@ -60,6 +60,10 @@ class RestauranteDemoSeeder extends Seeder
             'telefono' => '809-555-0300',
         ]);
 
+        if ($empresa->whatsapp === null) {
+            $empresa->update(['whatsapp' => '829-555-0300']);
+        }
+
         if ($admin->pin_autorizacion === null) {
             $admin->update(['pin_autorizacion' => Hash::make('1234')]);
         }

@@ -10,8 +10,8 @@
             @endif
             @if ($empresa->rnc)<p class="emp-dato">RNC: {{ $empresa->rnc }}</p>@endif
             @if ($empresa->direccion)<p class="emp-dato">{{ $empresa->direccion }}</p>@endif
-            @if ($empresa->telefono || $empresa->email)
-                <p class="emp-dato">{{ collect([$empresa->telefono ? 'Tel: '.$empresa->telefono : null, $empresa->email])->filter()->implode(' · ') }}</p>
+            @if ($empresa->telefono || $empresa->whatsapp || $empresa->email)
+                <p class="emp-dato">{{ collect([$empresa->telefono ? 'Tel: '.$empresa->telefono : null, $empresa->whatsapp ? 'WhatsApp: '.$empresa->whatsapp : null, $empresa->email])->filter()->implode(' · ') }}</p>
             @endif
         </td>
         <td style="width: 42%;">

@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
@@ -29,7 +30,7 @@ class Venta extends Model
     protected $fillable = [
         'estado_despacho',
         'origen',
-        'empresa_id', 'sucursal_id', 'cliente_id', 'user_id', 'tipo_comprobante', 'ncf', 'ncf_modifica',
+        'empresa_id', 'numero', 'sucursal_id', 'cliente_id', 'user_id', 'tipo_comprobante', 'ncf', 'ncf_modifica',
         'venta_modificada_id', 'tipo_pago', 'fecha_limite_pago',
         'forma_pago', 'monto_efectivo', 'monto_tarjeta', 'monto_transferencia', 'vuelto',
         'arqueo_caja_id', 'caja_id',
@@ -64,6 +65,7 @@ class Venta extends Model
         'ecf_fecha_firma' => 'datetime',
         'anulada_en' => 'datetime',
         'ecf_respuesta' => 'array',
+        'numero' => 'integer',
         'tasa_cambio' => 'decimal:4',
         'subtotal' => 'decimal:2',
         'descuento' => 'decimal:2',
@@ -80,6 +82,32 @@ class Venta extends Model
         'monto_reembolso' => 'decimal:2',
         'monto_rebaja_cxc' => 'decimal:2',
     ];
+
+    protected static function booted(): void
+    {
+        // Número de factura, corrido por empresa. El candado dura hasta el final de la transacción de la
+        // venta: dos cajas nunca toman el mismo. Una PC de respaldo no numera (lo hace el VPS al recibirla).
+        static::creating(function (self $venta): void {
+            if ($venta->numero !== null || $venta->empresa_id === null || \App\Support\Respaldo\OperacionesRespaldo::activo()) {
+                return;
+            }
+
+            DB::select("SELECT pg_advisory_xact_lock(hashtext('ventas.numero'), ?)", [$venta->empresa_id]);
+            $venta->numero = (int) self::withoutGlobalScopes()->where('empresa_id', $venta->empresa_id)->max('numero') + 1;
+        });
+    }
+
+    /** "000123", o null si todavía no tiene (venta hecha sin internet en una PC de respaldo). */
+    public function numeroTexto(): ?string
+    {
+        return $this->numero === null ? null : str_pad((string) $this->numero, 6, '0', STR_PAD_LEFT);
+    }
+
+    /** Cómo se nombra la venta en avisos y listas: su NCF o, si no tiene, su número de factura. */
+    public function referencia(): string
+    {
+        return $this->ncf ?? ($this->numero !== null ? 'No. '.$this->numeroTexto() : '#'.$this->id);
+    }
 
     public function empresa(): BelongsTo
     {

@@ -2,11 +2,12 @@
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>Ticket {{ $venta->ncf ?? $venta->id }}</title>
+    <title>Factura {{ $venta->referencia() }}</title>
     @include('impresoras._estilos-ticket', ['anchoPapel' => $anchoPapel])
     <style>
         .nombre-empresa { font-size: 16px; font-weight: bold; }
         .titulo-comprobante { font-size: 14px; font-weight: bold; }
+        img.logo { display: block; margin: 0 auto 4px; max-width: 70%; max-height: 24mm; filter: grayscale(1); }
     </style>
 </head>
 <body onload="window.print()">
@@ -17,37 +18,29 @@
             <div class="separador"></div>
         @endif
 
+        @if ($logo)<img src="{{ $logo }}" class="logo" alt="">@endif
         <p class="centro nombre-empresa">{{ $empresa->nombre_comercial ?: $empresa->razon_social }}</p>
-        @if ($empresa->nombre_comercial && $empresa->nombre_comercial !== $empresa->razon_social)
-            <p class="centro">{{ $empresa->razon_social }}</p>
-        @endif
-        <p class="centro">RNC: {{ $empresa->rnc }}</p>
-        @if ($empresa->direccion)
-            <p class="centro">{{ \Illuminate\Support\Str::limit($empresa->direccion, $anchoPapel->columnas()) }}</p>
-        @endif
-        @if ($empresa->telefono)
-            <p class="centro">Tel: {{ $empresa->telefono }}</p>
-        @endif
+        @foreach (\App\Support\FacturaImpresa::negocio($empresa) as $linea)
+            <p class="centro">{{ $linea }}</p>
+        @endforeach
 
         <div class="separador"></div>
 
-        <p class="centro titulo-comprobante">{{ $venta->etiquetaComprobante() }}</p>
-        @if ($venta->ncf)
-            <p class="centro negrita">{{ $venta->ncf }}</p>
-        @endif
-        <p>Fecha: {{ $venta->fecha->format('d/m/Y H:i') }}</p>
-        <p>Cliente: {{ \Illuminate\Support\Str::limit($venta->nombreCliente(), $anchoPapel->columnas() - 9) }}</p>
-        @if ($venta->cliente?->documento)
-            <p>Doc: {{ $venta->cliente->documento }}</p>
-        @endif
-        @if ($venta->user)
-            <p>Vendedor: {{ \Illuminate\Support\Str::limit($venta->user->name, $anchoPapel->columnas() - 10) }}</p>
-        @endif
+        <p class="centro titulo-comprobante">{{ \App\Support\FacturaImpresa::titulo($venta) }}</p>
+        @foreach (\App\Support\FacturaImpresa::datos($venta) as $etiqueta => $valor)
+            <p>{{ $etiqueta }}: <span class="negrita">{{ $valor }}</span></p>
+        @endforeach
+
+        <div class="separador"></div>
+
+        @foreach (\App\Support\FacturaImpresa::cliente($venta) as $etiqueta => $valor)
+            <p>{{ $etiqueta }}: {{ $valor }}</p>
+        @endforeach
 
         <div class="separador"></div>
 
         @foreach ($venta->detalles as $detalle)
-            <p>{{ \Illuminate\Support\Str::limit($detalle->descripcion, $anchoPapel->columnas()) }}</p>
+            <p>{{ $detalle->descripcion }}</p>
             <table>
                 <tr>
                     <td>{{ rtrim(rtrim(number_format((float) $detalle->cantidad, 3, '.', ''), '0'), '.') }} x {{ number_format((float) $detalle->precio_unitario, 2) }}</td>
@@ -71,59 +64,30 @@
         <div class="separador"></div>
 
         <table>
-            <tr>
-                <td>Subtotal</td>
-                <td class="derecha">{{ number_format((float) $venta->subtotalNeto(), 2) }}</td>
-            </tr>
-            @if ((float) $venta->monto_exento > 0)
+            @foreach (\App\Support\FacturaImpresa::totales($venta) as $etiqueta => $valor)
                 <tr>
-                    <td>Exento</td>
-                    <td class="derecha">{{ number_format((float) $venta->monto_exento, 2) }}</td>
+                    <td>{{ $etiqueta }}</td>
+                    <td class="derecha">{{ $valor }}</td>
                 </tr>
-            @endif
-            @if ((float) $venta->total_itbis > 0)
-                <tr>
-                    <td>ITBIS</td>
-                    <td class="derecha">{{ number_format((float) $venta->total_itbis, 2) }}</td>
-                </tr>
-            @endif
+            @endforeach
         </table>
 
         <div class="separador"></div>
 
         <table>
-            <tr>
-                <td class="negrita">TOTAL</td>
-                <td class="derecha negrita">{{ $venta->moneda }} {{ number_format((float) $venta->total, 2) }}</td>
+            <tr class="titulo-comprobante">
+                <td>TOTAL</td>
+                <td class="derecha">{{ \App\Support\FacturaImpresa::simbolo($venta) }} {{ number_format((float) $venta->total, 2) }}</td>
             </tr>
         </table>
-        @if ((float) $venta->descuento > 0)
-            <p class="centro">Incluye descuento de {{ $venta->moneda }} {{ number_format((float) $venta->descuento, 2) }}</p>
-        @endif
 
-        {{-- Forma de pago --}}
-        <div class="separador"></div>
-        @if ($venta->forma_pago)
-            <p>Pago: {{ $venta->forma_pago->etiqueta() }}</p>
-        @endif
-        @if ($venta->forma_pago === \App\Enums\FormaPago::EFECTIVO && (float) ($venta->monto_efectivo ?? 0) > 0)
-            <p>Recibido: {{ $venta->moneda }} {{ number_format((float) $venta->monto_efectivo, 2) }}</p>
-            @if ((float) ($venta->vuelto ?? 0) > 0)
-                <p>Vuelto: {{ $venta->moneda }} {{ number_format((float) $venta->vuelto, 2) }}</p>
-            @endif
-        @elseif ($venta->forma_pago === \App\Enums\FormaPago::MIXTO)
-            @if ((float) ($venta->monto_efectivo ?? 0) > 0)
-                <p>  Efectivo: {{ $venta->moneda }} {{ number_format((float) $venta->monto_efectivo, 2) }}</p>
-            @endif
-            @if ((float) ($venta->monto_tarjeta ?? 0) > 0)
-                <p>  Tarjeta: {{ $venta->moneda }} {{ number_format((float) $venta->monto_tarjeta, 2) }}</p>
-            @endif
-            @if ((float) ($venta->monto_transferencia ?? 0) > 0)
-                <p>  Transferencia: {{ $venta->moneda }} {{ number_format((float) $venta->monto_transferencia, 2) }}</p>
-            @endif
-            @if ((float) ($venta->vuelto ?? 0) > 0)
-                <p>Vuelto: {{ $venta->moneda }} {{ number_format((float) $venta->vuelto, 2) }}</p>
-            @endif
+        @if ($pago = \App\Support\FacturaImpresa::pago($venta))
+            <div class="separador"></div>
+            <table>
+                @foreach ($pago as $etiqueta => $valor)
+                    <tr><td>{{ $etiqueta }}</td><td class="derecha">{{ $valor }}</td></tr>
+                @endforeach
+            </table>
         @endif
 
         @if ($leyendaFiscal ?? null)

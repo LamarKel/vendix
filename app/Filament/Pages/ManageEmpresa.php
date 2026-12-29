@@ -71,6 +71,7 @@ class ManageEmpresa extends Page
                 'nombre_comercial' => $empresa->nombre_comercial,
                 'rnc' => $empresa->rnc,
                 'telefono' => $empresa->telefono,
+                'whatsapp' => $empresa->whatsapp,
                 'direccion' => $empresa->direccion,
                 'email' => $empresa->email,
                 'logo' => $empresa->logo,
@@ -86,6 +87,7 @@ class ManageEmpresa extends Page
             'nombre_comercial' => $empresa->nombre_comercial,
             'rnc' => $empresa->rnc,
             'telefono' => $empresa->telefono,
+            'whatsapp' => $empresa->whatsapp,
             'direccion' => $empresa->direccion,
             'email' => $empresa->email,
             'logo' => $empresa->logo,
@@ -139,6 +141,14 @@ class ManageEmpresa extends Page
                     ->validationMessages(['regex' => 'Solo dígitos, espacios, +, - y paréntesis.'])
                     ->maxLength(20),
 
+                TextInput::make('whatsapp')
+                    ->label('WhatsApp')
+                    ->tel()
+                    ->regex('/^[\d\s\+\-\(\)]+$/')
+                    ->validationMessages(['regex' => 'Solo dígitos, espacios, +, - y paréntesis.'])
+                    ->helperText('Sale en las facturas, tickets y demás documentos.')
+                    ->maxLength(20),
+
                 TextInput::make('direccion')
                     ->label('Dirección')
                     ->maxLength(255)
@@ -151,6 +161,7 @@ class ManageEmpresa extends Page
 
                 FileUpload::make('logo')
                     ->label('Logo')
+                    ->helperText('Sale en facturas y tickets. En la impresora térmica se imprime en blanco y negro: mejor uno sencillo, con fondo blanco o transparente.')
                     ->image()
                     ->disk('public')
                     ->directory('logos')
@@ -292,6 +303,7 @@ class ManageEmpresa extends Page
                 'nombre_comercial' => $data['nombre_comercial'],
                 'rnc' => $data['rnc'],
                 'telefono' => $data['telefono'],
+                'whatsapp' => $data['whatsapp'] ?? null,
                 'direccion' => $data['direccion'],
                 'email' => $data['email'],
                 'logo' => $data['logo'],

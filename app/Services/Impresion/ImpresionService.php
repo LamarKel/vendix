@@ -7,12 +7,15 @@ namespace App\Services\Impresion;
 use App\Enums\AnchoPapel;
 use App\Enums\DocumentoImpreso;
 use App\Enums\ModuloImpresion;
+use App\Models\Empresa;
 use App\Models\Impresora;
 use App\Models\User;
 use App\Models\Venta;
+use App\Support\FacturaImpresa;
 use Illuminate\Support\Str;
 use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
 use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
+use Mike42\Escpos\EscposImage;
 use Mike42\Escpos\Printer;
 use Throwable;
 
@@ -66,7 +69,7 @@ class ImpresionService
                 'agente' => [
                     'impresora' => (string) ($impresora->nombre_sistema ?? ''),
                     'datos' => base64_encode($this->bytesTicket($venta, $impresora->ancho_papel)),
-                    'titulo' => 'Vendix '.($venta->ncf ?: '#'.$venta->id),
+                    'titulo' => 'Vendix '.$venta->referencia(),
                 ],
             ];
         }
@@ -133,46 +136,35 @@ class ImpresionService
             $printer->setEmphasis(false);
         }
 
+        // Las térmicas no traen la tabla de acentos por defecto: se imprime en ASCII.
+        $linea = fn (string $texto) => $printer->text(wordwrap(Str::ascii($texto), $columnas, "\n", true)."\n");
+
+        $this->imprimirLogo($printer, $empresa, $anchoPapel);
         $printer->setEmphasis(true);
-        $printer->text(($empresa->nombre_comercial ?: $empresa->razon_social)."\n");
+        $linea($empresa->nombre_comercial ?: $empresa->razon_social);
         $printer->setEmphasis(false);
+        array_map($linea, FacturaImpresa::negocio($empresa));
+        $printer->text(str_repeat('-', $columnas)."\n");
 
-        if ($empresa->nombre_comercial && $empresa->nombre_comercial !== $empresa->razon_social) {
-            $printer->text("{$empresa->razon_social}\n");
-        }
+        $printer->setEmphasis(true);
+        $linea(FacturaImpresa::titulo($venta));
+        $printer->setEmphasis(false);
+        $printer->setJustification(Printer::JUSTIFY_LEFT);
 
-        $printer->text("RNC: {$empresa->rnc}\n");
-
-        if ($empresa->direccion) {
-            $printer->text(wordwrap($empresa->direccion, $columnas, "\n", true)."\n");
-        }
-
-        if ($empresa->telefono) {
-            $printer->text("Tel: {$empresa->telefono}\n");
+        foreach (FacturaImpresa::datos($venta) as $etiqueta => $valor) {
+            $linea("{$etiqueta}: {$valor}");
         }
 
         $printer->text(str_repeat('-', $columnas)."\n");
 
-        $printer->setEmphasis(true);
-        $printer->text($venta->etiquetaComprobante()."\n");
-
-        if ($venta->ncf) {
-            $printer->text("{$venta->ncf}\n");
-        }
-        $printer->setEmphasis(false);
-
-        $printer->setJustification(Printer::JUSTIFY_LEFT);
-        $printer->text('Fecha: '.$venta->fecha->format('d/m/Y H:i')."\n");
-        $printer->text('Cliente: '.Str::limit($venta->nombreCliente(), $columnas - 9)."\n");
-
-        if ($venta->cliente?->documento) {
-            $printer->text("Doc: {$venta->cliente->documento}\n");
+        foreach (FacturaImpresa::cliente($venta) as $etiqueta => $valor) {
+            $linea("{$etiqueta}: {$valor}");
         }
 
         $printer->text(str_repeat('-', $columnas)."\n");
 
         foreach ($venta->detalles as $detalle) {
-            $printer->text(wordwrap($detalle->descripcion, $columnas, "\n", true)."\n");
+            $linea($detalle->descripcion);
 
             $cantidad = rtrim(rtrim(number_format((float) $detalle->cantidad, 3, '.', ''), '0'), '.');
             $izquierda = "{$cantidad} x ".number_format((float) $detalle->precio_unitario, 2);
@@ -190,21 +182,27 @@ class ImpresionService
         }
 
         $printer->text(str_repeat('-', $columnas)."\n");
-        // Subtotal NETO: el descuento global va prorrateado dentro de cada línea (antes del
-        // ITBIS), así las líneas suman el subtotal y subtotal + ITBIS = TOTAL.
-        $printer->text($this->lineaAlineada('Subtotal', number_format((float) $venta->subtotalNeto(), 2), $columnas)."\n");
+        // El descuento global va prorrateado dentro de cada línea (antes del ITBIS): bruto − descuento
+        // = suma de las líneas, y con el ITBIS da el TOTAL.
+        foreach (FacturaImpresa::totales($venta) as $etiqueta => $valor) {
+            $printer->text($this->lineaAlineada($etiqueta, $valor, $columnas)."\n");
+        }
 
-        $printer->text($this->lineaAlineada('ITBIS', number_format((float) $venta->total_itbis, 2), $columnas)."\n");
         $printer->text(str_repeat('-', $columnas)."\n");
-
         $printer->setEmphasis(true);
-        $printer->text($this->lineaAlineada('TOTAL', "{$venta->moneda} ".number_format((float) $venta->total, 2), $columnas)."\n");
+        $printer->setTextSize(1, 2);
+        $printer->text($this->lineaAlineada('TOTAL', FacturaImpresa::simbolo($venta).' '.number_format((float) $venta->total, 2), $columnas)."\n");
+        $printer->setTextSize(1, 1);
         $printer->setEmphasis(false);
 
-        if ((float) $venta->descuento > 0) {
-            $printer->setJustification(Printer::JUSTIFY_CENTER);
-            $printer->text("Incluye descuento de {$venta->moneda} ".number_format((float) $venta->descuento, 2)."\n");
-            $printer->setJustification(Printer::JUSTIFY_LEFT);
+        $pago = FacturaImpresa::pago($venta);
+
+        if ($pago !== []) {
+            $printer->text(str_repeat('-', $columnas)."\n");
+        }
+
+        foreach ($pago as $etiqueta => $valor) {
+            $printer->text($this->lineaAlineada($etiqueta, Str::ascii($valor), $columnas)."\n");
         }
 
         // Misma regla que el PDF y el ticket del navegador (App\Support\RepresentacionImpresa).
@@ -237,6 +235,23 @@ class ImpresionService
             }
         }
         $printer->feed(2);
+    }
+
+    private function imprimirLogo(Printer $printer, Empresa $empresa, AnchoPapel $anchoPapel): void
+    {
+        $ruta = FacturaImpresa::logoTermico($empresa, $anchoPapel === AnchoPapel::MM58 ? 256 : 384);
+
+        if ($ruta === null) {
+            return;
+        }
+
+        try {
+            // La imagen se prepara antes de escribir nada: si falla, el ticket sale sin logo.
+            $printer->bitImage(EscposImage::load($ruta, false, ['gd']));
+        } catch (Throwable) {
+        } finally {
+            @unlink($ruta);
+        }
     }
 
     private function lineaAlineada(string $izquierda, string $derecha, int $columnas): string

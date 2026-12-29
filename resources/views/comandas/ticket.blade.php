@@ -30,6 +30,9 @@
             @endif
         @endforeach
         <div class="separador"></div>
+        @if ($documento->resumen)
+            <table>@foreach ($documento->resumen as $etiqueta => $valor)<tr><td>{{ $etiqueta }}</td><td class="derecha">{{ $valor }}</td></tr>@endforeach</table>
+        @endif
         @if ($documento->total !== null)
             <table class="total"><tr><td>TOTAL</td><td class="derecha">RD$ {{ $documento->total }}</td></tr></table>
         @endif

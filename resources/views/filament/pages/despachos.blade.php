@@ -30,7 +30,7 @@
           <button type="button" wire:key="pv-{{ $v->id }}" wire:click="seleccionar({{ $v->id }})" @class(['dp-sel' => $ventaId === $v->id])>
             <span>
               <strong>{{ $v->nombreCliente() }}</strong><br>
-              <span class="dp-muted">{{ $v->ncf ?? '#'.$v->id }} · {{ $v->fecha?->format('d/m/Y') }} · {{ $v->despachos_count }} conduce(s)</span>
+              <span class="dp-muted">{{ $v->referencia() }} · {{ $v->fecha?->format('d/m/Y') }} · {{ $v->despachos_count }} conduce(s)</span>
             </span>
             <span class="dp-badge dp-{{ $v->estado_despacho->value }}">{{ $v->estado_despacho->etiqueta() }}</span>
           </button>

@@ -144,6 +144,10 @@ class ImpresionComandaService
 
         $separador();
 
+        foreach ($doc->resumen as $etiqueta => $valor) {
+            $printer->text($etiqueta.str_repeat(' ', max(1, $columnas - strlen($etiqueta) - strlen($valor))).$valor."\n");
+        }
+
         if ($doc->total !== null) {
             $printer->setEmphasis(true);
             $printer->setTextSize(1, 2);

@@ -34,7 +34,7 @@
         'numero' => $despacho->numero(),
         'datos' => [
             'Fecha' => $despacho->created_at->format('d/m/Y h:i A'),
-            'Factura' => trim(($venta->ncf ?? '').' (#'.$venta->id.')'),
+            'Factura' => $venta->referencia(),
             'Cliente' => $venta->nombreCliente(),
             'Entrega' => $despacho->esEnvio() ? 'Envío' : 'Retira el cliente',
         ],

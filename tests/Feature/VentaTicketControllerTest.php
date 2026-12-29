@@ -188,7 +188,7 @@ class VentaTicketControllerTest extends TestCase
         $this->actingAs($usuario)
             ->get(route('ventas.ticket', $conDescuento))
             ->assertOk()
-            ->assertSeeInOrder(['Producto ticket', '45.00', 'Desc.', '-5.00', 'ITBIS 18%', '8.10', 'Subtotal', '45.00', 'ITBIS', '8.10', 'TOTAL', '53.10', 'Incluye descuento de', '5.00']);
+            ->assertSeeInOrder(['Producto ticket', '45.00', 'Desc.', '-5.00', 'ITBIS 18%', '8.10', 'Monto bruto', '50.00', 'Descuento', '-5.00', 'Subtotal', '45.00', 'ITBIS', '8.10', 'TOTAL', '53.10']);
 
         $sinDescuento = $conDescuento;
         $sinDescuento->update(['descuento' => '0.00', 'total_itbis' => '9.00', 'total' => '59.00']);
@@ -198,7 +198,57 @@ class VentaTicketControllerTest extends TestCase
             ->get(route('ventas.ticket', $sinDescuento))
             ->assertOk()
             ->assertDontSee('Desc.')
-            ->assertDontSee('Incluye descuento');
+            ->assertDontSee('Descuento')
+            ->assertSeeInOrder(['Monto bruto', '50.00', 'ITBIS', '9.00', 'TOTAL', 'RD$ 59.00']);
+    }
+
+    /** El papel de la caja, el del navegador y el PDF dicen lo mismo. */
+    public function test_la_factura_lleva_todos_los_datos_en_ticket_y_en_termica(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        \Illuminate\Support\Facades\Storage::disk('public')->put('logos/l.png', \Illuminate\Http\UploadedFile::fake()->image('l.png', 600, 300)->getContent());
+        $this->empresaDefault->update(['telefono' => '809-555-0100', 'whatsapp' => '829-555-0101', 'direccion' => 'Calle 1', 'logo' => 'logos/l.png', 'nombre_comercial' => 'Sabor Express']);
+        $venta = $this->crearVentaConDetalle(['numero' => 123, 'itbis_18' => '9.00', 'monto_gravado_18' => '50.00', 'forma_pago' => 'efectivo', 'monto_efectivo' => '100.00', 'vuelto' => '41.00']);
+        $venta = $venta->fresh();
+
+        $debe = ['Sabor Express', 'Calle 1', 'Tel: 809-555-0100', 'WhatsApp: 829-555-0101', '000123', 'E320000000051', 'Contado', 'Peso dominicano (RD$)',
+            'Monto bruto', '50.00', 'ITBIS 18%', '9.00', 'TOTAL', 'RD$ 59.00', 'Recibido', 'RD$ 100.00', 'Devuelta', 'RD$ 41.00'];
+        $this->actingAs($this->usuarioConPermiso())->get(route('ventas.ticket', $venta))->assertOk()
+            ->assertSeeInOrder($debe)->assertSee('class="logo"', false);
+
+        $servicio = app(\App\Services\Impresion\ImpresionService::class);
+        $bytes = $servicio->bytesTicket($venta, \App\Enums\AnchoPapel::MM80);
+        foreach ($debe as $texto) {
+            $this->assertStringContainsString($texto, $bytes);
+        }
+        $this->assertStringContainsString("\x1dv0", $bytes, 'Lleva el logo (GS v 0).');
+
+        // Un archivo dañado no impide imprimir.
+        \Illuminate\Support\Facades\Storage::disk('public')->put('logos/l.png', 'no es una imagen');
+        $bytes = $servicio->bytesTicket($venta->fresh(), \App\Enums\AnchoPapel::MM58);
+        $this->assertStringNotContainsString("\x1dv0", $bytes);
+        $this->assertStringContainsString('Sabor Express', $bytes);
+    }
+
+    public function test_cada_empresa_numera_sus_facturas_desde_el_uno(): void
+    {
+        $otra = \App\Models\Empresa::factory()->create();
+        $nueva = fn (int $empresa) => Venta::create(['empresa_id' => $empresa, 'fecha' => now(), 'subtotal' => 1, 'total' => 1, 'estado' => EstadoVenta::EMITIDA, 'estado_fiscal' => EstadoFiscal::NO_APLICA]);
+
+        $this->assertSame([1, 2, 1, 3], [$nueva($this->empresaDefault->id)->numero, $nueva($this->empresaDefault->id)->numero, $nueva($otra->id)->numero, $nueva($this->empresaDefault->id)->numero]);
+        $this->assertSame('No. 000003', Venta::where('empresa_id', $this->empresaDefault->id)->latest('id')->first()->referencia());
+
+        config(['respaldo.modo' => 'respaldo']);
+        $this->assertNull($nueva($otra->id)->numero, 'Sin internet no numera: lo hace el VPS.');
+    }
+
+    public function test_una_venta_sin_comprobante_tambien_es_una_factura_numerada(): void
+    {
+        $venta = $this->crearVentaConDetalle(['tipo_comprobante' => null, 'ncf' => null, 'numero' => 7]);
+        $this->empresaDefault->update(['rnc' => null]);
+
+        $this->actingAs($this->usuarioConPermiso())->get(route('ventas.ticket', $venta))->assertOk()
+            ->assertSeeInOrder(['Factura', '000007', 'Sin comprobante fiscal'])->assertDontSee('RNC:');
     }
 
     public function test_el_ticket_respeta_el_ancho_58mm_por_query_param(): void

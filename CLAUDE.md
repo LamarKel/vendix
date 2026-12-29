@@ -42,6 +42,8 @@ la base de datos si los encuentra, para que no queden huérfanos.
 - `APP_DEBUG=false` y `APP_ENV=production` en el `.env` de producción — nunca exponer trazas de
   excepciones ni información de configuración a usuarios finales.
 - No commitear `.env` (ya está en `.gitignore`); mantener secretos fuera del repo.
+- Túnel o proxy (Cloudflare): `trustProxies` en `bootstrap/app.php` confía solo en redes privadas. Sin eso las URL
+  firmadas fallan por https y Livewire no sube archivos (401, "No se pudo subir el archivo").
 - `SUPER_ADMIN_EMAIL` y `SUPER_ADMIN_PASSWORD` (mínimo 12 caracteres) son obligatorios en producción
   (opcional `SUPER_ADMIN_EMAIL_2`; en desarrollo `admin@vendix.test`): sin ellos
   `FilamentAdminSeeder` aborta sin crear nada. La contraseña demo solo vale en desarrollo/tests.

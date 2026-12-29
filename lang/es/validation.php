@@ -150,7 +150,7 @@ return [
     'string'               => 'El campo :attribute debe ser una cadena de texto.',
     'timezone'             => 'El campo :attribute debe ser una zona horaria válida.',
     'unique'               => 'El campo :attribute ya ha sido tomado.',
-    'uploaded'             => 'El campo :attribute no se pudo subir.',
+    'uploaded'             => 'No se pudo subir el archivo. Inténtalo otra vez y, si sigue, prueba con uno más liviano.',
     'uppercase'            => 'El campo :attribute debe estar en mayúsculas.',
     'url'                  => 'El campo :attribute debe ser una URL válida.',
     'ulid'                 => 'El campo :attribute debe ser un ULID válido.',

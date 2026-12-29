@@ -7,6 +7,8 @@ namespace App\Support;
 use App\Enums\EstadoFiscal;
 use App\Enums\TipoComprobante;
 use App\Models\Venta;
+use App\Services\Dgii\EcfBuilder;
+use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 /**
  * Reglas de la Representación Impresa (RI) de un e-CF:
@@ -23,7 +25,31 @@ class RepresentacionImpresa
 {
     public const LEYENDA_CONTINGENCIA = 'e-CF emitido en modalidad de Contingencia, el cual podrá ser consultado para su validez fiscal, a partir de las setenta y dos (72) horas.';
 
+    public const LEYENDA_SIN_FIRMA = 'e-CF pendiente de firma: este documento aún no tiene validez fiscal. Solicite el comprobante definitivo.';
+
     public const UMBRAL_CONSUMO = 250000;
+
+    /** Títulos exactos por tipo, como los exige la DGII en la certificación. */
+    public const TITULOS = [
+        '31' => 'Factura de Crédito Fiscal Electrónica',
+        '32' => 'Factura de Consumo Electrónica',
+        '33' => 'Nota de Débito Electrónica',
+        '34' => 'Nota de Crédito Electrónica',
+        '41' => 'Compras Electrónico',
+        '43' => 'Gastos Menores Electrónico',
+        '44' => 'Regímenes Especiales Electrónico',
+        '45' => 'Gubernamental Electrónico',
+        '46' => 'Comprobante de Exportaciones Electrónico',
+        '47' => 'Comprobante para Pagos al Exterior Electrónico',
+    ];
+
+    /** CodigoModificacion del formato e-CF, en palabras (la RI lo exige así). */
+    public const CODIGOS_MODIFICACION = [
+        '1' => 'Anula el NCF modificado',
+        '2' => 'Corrige texto del comprobante modificado',
+        '3' => 'Corrige montos del NCF modificado',
+        '4' => 'Reemplazo de NCF emitido en contingencia',
+    ];
 
     public static function urlTimbre(Venta $venta): ?string
     {
@@ -67,14 +93,57 @@ class RepresentacionImpresa
             return 'e-CF RECHAZADO por la DGII: este documento no tiene validez fiscal. Solicite su corrección.';
         }
 
-        return self::LEYENDA_CONTINGENCIA;
+        return blank($venta->codigo_seguridad) ? self::LEYENDA_SIN_FIRMA : self::LEYENDA_CONTINGENCIA;
     }
 
-    /** PNG en base64 para las vistas (dompdf renderiza mejor <img> embebido que SVG). */
-    public static function qrBase64(Venta $venta, int $tamano = 120): ?string
+    /** Código de modificación de una nota de crédito o débito, en palabras (la RI lo exige así). */
+    public static function motivoModificacion(Venta $venta): ?string
+    {
+        $codigo = $venta->esElectronica() ? (app(EcfBuilder::class)->informacionReferencia($venta)['InformacionReferencia']['CodigoModificacion'] ?? null) : null;
+
+        return self::CODIGOS_MODIFICACION[$codigo] ?? null;
+    }
+
+    /**
+     * QR para el `src` de una imagen. PNG si la instalación tiene imagick; si no, SVG: sin imagick el PNG
+     * lanzaba una excepción y el ticket o el PDF no salía.
+     */
+    public static function qrSrc(Venta $venta): ?string
     {
         $url = self::urlTimbre($venta);
 
-        return $url === null ? null : base64_encode((string) \SimpleSoftwareIO\QrCode\Facades\QrCode::format('png')->size($tamano)->generate($url));
+        if ($url === null) {
+            return null;
+        }
+
+        $formato = extension_loaded('imagick') ? 'png' : 'svg';
+
+        return 'data:image/'.($formato === 'png' ? 'png' : 'svg+xml').';base64,'
+            .base64_encode((string) QrCode::format($formato)->size(240)->margin(1)->generate($url));
+    }
+
+    /**
+     * El ticket se pide justo después de cobrar, cuando la cola puede estar firmando el e-CF. Espera unos
+     * segundos a que lleguen el QR y el código de seguridad; si no llegan, se imprime con el aviso.
+     */
+    public static function esperarFirma(Venta $venta, ?float $segundos = null): void
+    {
+        $limite = microtime(true) + ($segundos ?? (float) config('dgii.espera_impresion', 4));
+
+        while ($venta->esElectronica() && ! $venta->estaAnulada() && blank($venta->codigo_seguridad)
+            && in_array($venta->estado_fiscal, [EstadoFiscal::PENDIENTE, EstadoFiscal::EN_PROCESO], true)) {
+            $campos = ['codigo_seguridad', 'dgii_url', 'ecf_fecha_firma', 'estado_fiscal', 'ambiente'];
+            $ahora = Venta::query()->whereKey($venta->id)->first($campos);
+
+            if ($ahora !== null) {
+                $venta->forceFill($ahora->only($campos))->syncOriginal();
+            }
+
+            if (filled($venta->codigo_seguridad) || microtime(true) >= $limite) {
+                return;
+            }
+
+            usleep(250_000);
+        }
     }
 }

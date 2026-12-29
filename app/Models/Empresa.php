@@ -22,7 +22,7 @@ class Empresa extends Model implements HasName
 
     protected $fillable = [
         'slug', 'rnc', 'razon_social', 'nombre_comercial',
-        'direccion', 'telefono', 'whatsapp', 'email', 'logo',
+        'direccion', 'municipio', 'provincia', 'telefono', 'whatsapp', 'email', 'logo',
         'usa_ecf', 'activa', 'perfil',
         'suscripcion_vence_en', 'suscripcion_precio', 'suscripcion_suspendida_en', 'suscripcion_motivo',
     ];
@@ -163,7 +163,7 @@ class Empresa extends Model implements HasName
         return LogOptions::defaults()
             ->logOnly([
                 'slug', 'rnc', 'razon_social', 'nombre_comercial',
-                'direccion', 'telefono', 'whatsapp', 'email', 'usa_ecf', 'activa',
+                'direccion', 'municipio', 'provincia', 'telefono', 'whatsapp', 'email', 'usa_ecf', 'activa',
             ])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()

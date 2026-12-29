@@ -12,9 +12,13 @@ use App\Exceptions\CuentaConPagosRegistradosException;
 use App\Models\Compra;
 use App\Models\DetalleCompra;
 use App\Models\Empresa;
+use App\Models\Localidad;
+use App\Models\MovimientoInventario;
 use App\Models\Producto;
 use App\Models\ProductoProveedor;
 use App\Models\Proveedor;
+use App\Models\Sucursal;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -108,9 +112,9 @@ class CompraService
             // Sucursal que recibe: la indicada (revalidada) o la del usuario. La mercancía entra a la
             // localidad elegida si es de esa sucursal; si no, a Recepción (o Venta, según config).
             $sucursal = filled($datos['sucursal_id'] ?? null)
-                ? \App\Models\Sucursal::where('empresa_id', $empresa->id)->where('activa', true)->find($datos['sucursal_id'])
+                ? Sucursal::where('empresa_id', $empresa->id)->where('activa', true)->find($datos['sucursal_id'])
                 : null;
-            $sucursal ??= $this->localidades->sucursalDe($empresa, \App\Models\User::where('empresa_id', $empresa->id)->find($userId));
+            $sucursal ??= $this->localidades->sucursalDe($empresa, User::where('empresa_id', $empresa->id)->find($userId));
 
             $localidadEntrada = null;
             if (filled($datos['localidad_id'] ?? null)) {
@@ -274,16 +278,16 @@ class CompraService
      * Localidad donde entró el producto de esta compra (anular/devolver saca de ahí). Si ya lo
      * movieron, la salida falla por stock insuficiente: hay que devolverlo primero a esa localidad.
      */
-    public function localidadDeEntrada(Compra $compra, int $productoId): ?\App\Models\Localidad
+    public function localidadDeEntrada(Compra $compra, int $productoId): ?Localidad
     {
-        $localidadId = \App\Models\MovimientoInventario::query()
+        $localidadId = MovimientoInventario::query()
             ->where('empresa_id', $compra->empresa_id)
             ->whereIn('origen', [OrigenMovimiento::COMPRA->value, OrigenMovimiento::RECEPCION_ORDEN_COMPRA->value])
             ->where('referencia_id', $compra->id)
             ->where('producto_id', $productoId)
             ->value('localidad_id');
 
-        return $localidadId !== null ? \App\Models\Localidad::find($localidadId) : null;
+        return $localidadId !== null ? Localidad::find($localidadId) : null;
     }
 
     public function calcularLineas(array $lineas, bool $itbisIncluido, Empresa $empresa): array
@@ -322,17 +326,20 @@ class CompraService
                 $subtotal = $quitarItbis ? $this->bcround2(bcdiv($totalStr, $divisorItbis, 6)) : $totalStr;
                 $costoBase = bcdiv($subtotal, $cantidadStr, 4);
             } else {
-                $costoBase = $quitarItbis ? bcdiv($digitadoStr, $divisorItbis, 4) : $digitadoStr;
-                $subtotal = bcmul($costoBase, $cantidadStr, 2);
+                // Con ITBIS incluido se parte del importe de la línea como viene en la factura (costo × cantidad)
+                // y se le saca el ITBIS una vez, redondeando: base + ITBIS vuelve a dar lo pagado.
+                $importe = $this->bcround2(bcmul($digitadoStr, $cantidadStr, 6));
+                $subtotal = $quitarItbis ? $this->bcround2(bcdiv($importe, $divisorItbis, 6)) : $importe;
+                $costoBase = $quitarItbis ? bcdiv($subtotal, $cantidadStr, 4) : $digitadoStr;
             }
 
-            $itbisMonto = bcdiv(bcmul($subtotal, $porcentajeStr, 4), '100', 2);
+            // Redondeado, no truncado: 18 % de 10.55 = 1.899 → 1.90.
+            $itbisMonto = $this->bcround2(bcdiv(bcmul($subtotal, $porcentajeStr, 6), '100', 6));
 
             return [
                 'producto_id' => $l['producto_id'],
                 'cantidad' => $cantidadStr,
-                // Con importe: costo por libra redondeado; sin él, se conserva el truncado de siempre.
-                'costo_unitario' => filled($l['total'] ?? null) ? $this->bcround2($costoBase) : bcmul($costoBase, '1', 2),
+                'costo_unitario' => $this->bcround2($costoBase),
                 'tasa_itbis' => $tasa,
                 'subtotal' => $subtotal,
                 'itbis_monto' => $itbisMonto,
@@ -363,8 +370,8 @@ class CompraService
             };
         }
 
-        $itbis18 = bcmul($montoGravado18, '0.18', 2);
-        $itbis16 = bcmul($montoGravado16, '0.16', 2);
+        $itbis18 = $this->bcround2(bcmul($montoGravado18, '0.18', 6));
+        $itbis16 = $this->bcround2(bcmul($montoGravado16, '0.16', 6));
         $totalItbis = bcadd($itbis18, $itbis16, 2);
 
         return [

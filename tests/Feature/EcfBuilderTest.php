@@ -107,7 +107,7 @@ class EcfBuilderTest extends TestCase
         $this->assertSame('10.00', $item['TablaSubDescuento']['SubDescuento'][0]['MontoSubDescuento']);
     }
 
-    public function test_servicio_usa_indicador_y_unidad_de_medida_distintos_a_un_bien(): void
+    public function test_servicio_usa_indicador_distinto_y_la_misma_unidad_que_un_bien(): void
     {
         $this->secuencia(TipoComprobante::FACTURA_CONSUMO, 'E32');
 
@@ -128,7 +128,7 @@ class EcfBuilderTest extends TestCase
         $this->assertSame('1', $items[0]['IndicadorBienoServicio']);
         $this->assertSame('43', $items[0]['UnidadMedida']);
         $this->assertSame('2', $items[1]['IndicadorBienoServicio']);
-        $this->assertSame('1', $items[1]['UnidadMedida']);
+        $this->assertSame('43', $items[1]['UnidadMedida']);
     }
 
     public function test_contado_agrega_tabla_de_formas_de_pago_con_el_total(): void
@@ -589,7 +589,7 @@ class EcfBuilderTest extends TestCase
         $this->assertArrayNotHasKey('IndicadorServicioTodoIncluido', $idDoc);
     }
 
-    public function test_sin_precio_incluye_itbis_no_lleva_indicador_monto_gravado(): void
+    public function test_sin_precio_incluye_itbis_el_indicador_monto_gravado_va_en_cero(): void
     {
         $this->secuencia(TipoComprobante::FACTURA_CONSUMO, 'E32');
 
@@ -603,7 +603,7 @@ class EcfBuilderTest extends TestCase
 
         $idDoc = app(EcfBuilder::class)->construir($venta)['ECF']['Encabezado']['IdDoc'];
 
-        $this->assertArrayNotHasKey('IndicadorMontoGravado', $idDoc);
+        $this->assertSame('0', $idDoc['IndicadorMontoGravado']);
         $this->assertArrayNotHasKey('IndicadorServicioTodoIncluido', $idDoc);
     }
 

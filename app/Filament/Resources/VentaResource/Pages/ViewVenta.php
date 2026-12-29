@@ -14,6 +14,7 @@ class ViewVenta extends ViewRecord
         return [
             VentaResource::refrescarEstadoAction(),
             VentaResource::reintentarEnvioAction(),
+            VentaResource::reemitirRechazadaAction(),
         ];
     }
 }

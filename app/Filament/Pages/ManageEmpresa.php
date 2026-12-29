@@ -18,10 +18,9 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
-use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\QueryException;
@@ -73,6 +72,8 @@ class ManageEmpresa extends Page
                 'telefono' => $empresa->telefono,
                 'whatsapp' => $empresa->whatsapp,
                 'direccion' => $empresa->direccion,
+                'municipio' => $empresa->municipio,
+                'provincia' => $empresa->provincia,
                 'email' => $empresa->email,
                 'logo' => $empresa->logo,
             ]);
@@ -89,6 +90,8 @@ class ManageEmpresa extends Page
             'telefono' => $empresa->telefono,
             'whatsapp' => $empresa->whatsapp,
             'direccion' => $empresa->direccion,
+            'municipio' => $empresa->municipio,
+            'provincia' => $empresa->provincia,
             'email' => $empresa->email,
             'logo' => $empresa->logo,
             'dgii_api_key' => $config->dgii_api_key,
@@ -112,171 +115,180 @@ class ManageEmpresa extends Page
             ->columns(2)
             ->components([
                 Tabs::make('empresa')->columnSpanFull()->persistTabInQueryString()->tabs([
-                Tab::make('General')->icon('heroicon-o-building-storefront')->columns(2)->components([
-                TextInput::make('razon_social')
-                    ->label('Razón social')
-                    ->required()
-                    ->maxLength(255),
-
-                TextInput::make('nombre_comercial')
-                    ->label('Nombre comercial')
-                    ->required()
-                    ->maxLength(255),
-
-                TextInput::make('rnc')
-                    ->label('RNC')
-                    // Texto, no número: un campo numérico quita los ceros a la izquierda y una cédula
-                    // 001-1234567-8 se guardaba como 112345678. Los dígitos los exige el regex.
-                    ->inputMode('numeric')
-                    ->regex('/^\d{9}(\d{2})?$/')
-                    ->validationMessages(['regex' => 'El RNC debe tener 9 u 11 dígitos.'])
-                    ->minLength(9)
-                    ->maxLength(11)
-                    ->helperText('Opcional. 9 dígitos para RNC, 11 para Cédula.'),
-
-                TextInput::make('telefono')
-                    ->label('Teléfono')
-                    ->tel()
-                    ->regex('/^[\d\s\+\-\(\)]+$/')
-                    ->validationMessages(['regex' => 'Solo dígitos, espacios, +, - y paréntesis.'])
-                    ->maxLength(20),
-
-                TextInput::make('whatsapp')
-                    ->label('WhatsApp')
-                    ->tel()
-                    ->regex('/^[\d\s\+\-\(\)]+$/')
-                    ->validationMessages(['regex' => 'Solo dígitos, espacios, +, - y paréntesis.'])
-                    ->helperText('Sale en las facturas, tickets y demás documentos.')
-                    ->maxLength(20),
-
-                TextInput::make('direccion')
-                    ->label('Dirección')
-                    ->maxLength(255)
-                    ->columnSpanFull(),
-
-                TextInput::make('email')
-                    ->label('Correo electrónico')
-                    ->email()
-                    ->maxLength(255),
-
-                FileUpload::make('logo')
-                    ->label('Logo')
-                    ->helperText('Sale en facturas y tickets. En la impresora térmica se imprime en blanco y negro: mejor uno sencillo, con fondo blanco o transparente.')
-                    ->image()
-                    ->disk('public')
-                    ->directory('logos')
-                    ->columnSpanFull(),
-                ]),
-
-                Tab::make('e-CF (PAC)')->icon('heroicon-o-document-check')
-                    ->columnSpanFull()
-                    ->columns(2)
-                    ->components([
-                        Text::make('Credenciales del proveedor autorizado de servicios (PAC) para emitir e-CF ante la DGII.')->color('gray')->columnSpanFull(),
-                        TextInput::make('dgii_api_key')
-                            ->label('API Key del PAC')
-                            ->password()
-                            ->revealable()
-                            // Credenciales del PAC: las dos o ninguna. No se exigen siempre porque una
-                            // empresa debe poder guardar sus datos antes de contratar el PAC;
-                            // EnvioEcfService bloquea el envío con un motivo claro si faltan.
-                            ->requiredWith('dgii_base_url')
-                            ->maxLength(255)
-                            ->helperText('Se guarda cifrada; nunca se muestra en reportes ni registros del sistema.')
-                            ->columnSpanFull(),
-
-                        Select::make('dgii_ambiente')
-                            ->label('Ambiente')
-                            ->options(collect(AmbienteEcf::cases())->mapWithKeys(
-                                fn (AmbienteEcf $ambiente) => [$ambiente->value => $ambiente->etiqueta()]
-                            ))
-                            ->required(),
-
-                        TextInput::make('dgii_base_url')
-                            ->label('Base URL del PAC')
-                            ->helperText('Avanzado: solo cámbiala si el PAC te asignó una URL distinta.')
-                            ->url()
-                            ->requiredWith('dgii_api_key')
+                    Tab::make('General')->icon('heroicon-o-building-storefront')->columns(2)->components([
+                        TextInput::make('razon_social')
+                            ->label('Razón social')
+                            ->required()
                             ->maxLength(255),
-                    ]),
 
-                Tab::make('Correo')->icon('heroicon-o-envelope')
-                    ->columnSpanFull()
-                    ->columns(2)
-                    ->components([
-                        Text::make('Las órdenes de compra salen desde este correo y el proveedor te responde aquí. En Gmail: activa la verificación en dos pasos y crea una "contraseña de aplicación" (myaccount.google.com/apppasswords); pega esa clave de 16 letras, no tu contraseña normal.')->color('gray')->columnSpanFull(),
-                        TextInput::make('correo_usuario')
-                            ->label('Correo Gmail')
-                            ->email()
-                            ->placeholder('tunegocio@gmail.com')
-                            ->requiredWith('correo_clave')
-                            ->maxLength(190),
-                        TextInput::make('correo_clave')
-                            ->label('Contraseña de aplicación')
-                            ->password()
-                            ->revealable()
-                            ->helperText('Se guarda cifrada. Déjala vacía para no cambiarla.')
+                        TextInput::make('nombre_comercial')
+                            ->label('Nombre comercial')
+                            ->required()
+                            ->maxLength(255),
+
+                        TextInput::make('rnc')
+                            ->label('RNC')
+                            // Texto, no número: un campo numérico quita los ceros a la izquierda y una cédula
+                            // 001-1234567-8 se guardaba como 112345678. Los dígitos los exige el regex.
+                            ->inputMode('numeric')
+                            ->regex('/^\d{9}(\d{2})?$/')
+                            ->validationMessages(['regex' => 'El RNC debe tener 9 u 11 dígitos.'])
+                            ->minLength(9)
+                            ->maxLength(11)
+                            ->helperText('Opcional. 9 dígitos para RNC, 11 para Cédula.'),
+
+                        TextInput::make('telefono')
+                            ->label('Teléfono')
+                            ->tel()
+                            ->regex('/^[\d\s\+\-\(\)]+$/')
+                            ->validationMessages(['regex' => 'Solo dígitos, espacios, +, - y paréntesis.'])
+                            ->maxLength(20),
+
+                        TextInput::make('whatsapp')
+                            ->label('WhatsApp')
+                            ->tel()
+                            ->regex('/^[\d\s\+\-\(\)]+$/')
+                            ->validationMessages(['regex' => 'Solo dígitos, espacios, +, - y paréntesis.'])
+                            ->helperText('Sale en las facturas, tickets y demás documentos.')
+                            ->maxLength(20),
+
+                        TextInput::make('direccion')
+                            ->label('Dirección')
+                            ->maxLength(255)
+                            ->columnSpanFull(),
+
+                        TextInput::make('municipio')
+                            ->label('Municipio')
+                            ->helperText('La DGII lo pide en la factura electrónica impresa.')
                             ->maxLength(100),
-                        TextInput::make('correo_host')
-                            ->label('Servidor SMTP (avanzado)')
-                            ->placeholder('smtp.gmail.com')
-                            ->maxLength(190),
-                        TextInput::make('correo_puerto')
-                            ->label('Puerto (avanzado)')
-                            ->numeric()
-                            ->placeholder('587'),
-                    ]),
 
-                Tab::make('Certificado')->icon('heroicon-o-key')
-                    ->columnSpanFull()
-                    ->columns(2)
-                    ->components([
-                        Text::make('Firma las solicitudes ante el PAC. Se guarda en almacenamiento privado y no puede descargarse ni previsualizarse desde aquí; solo puede reemplazarse.')->color('gray')->columnSpanFull(),
-                        TextEntry::make('certificado_estado')
-                            ->label('Estado actual')
-                            ->state(fn () => $this->estadoCertificado())
+                        TextInput::make('provincia')
+                            ->label('Provincia')
+                            ->maxLength(100),
+
+                        TextInput::make('email')
+                            ->label('Correo electrónico')
+                            ->email()
+                            ->maxLength(255),
+
+                        FileUpload::make('logo')
+                            ->label('Logo')
+                            ->helperText('Sale en facturas y tickets. En la impresora térmica se imprime en blanco y negro: mejor uno sencillo, con fondo blanco o transparente.')
+                            ->image()
+                            ->disk('public')
+                            ->directory('logos')
                             ->columnSpanFull(),
-
-                        FileUpload::make('certificado_upload')
-                            ->label('Reemplazar certificado')
-                            ->disk('local')
-                            ->directory('certificados/'.$this->empresa()->id)
-                            ->visibility('private')
-                            // El MIME real de un .p12 varía mucho entre sistemas (a menudo llega
-                            // como application/octet-stream): filtrar por extensión aquí es solo
-                            // una ayuda visual del selector de archivos, no la validación real,
-                            // que ocurre en save() abriendo el archivo con openssl_pkcs12_read().
-                            ->extraInputAttributes(['accept' => '.p12,.pfx'])
-                            ->maxSize(5120)
-                            ->downloadable(false)
-                            ->openable(false)
-                            ->previewable(false)
-                            ->helperText('Se valida junto con la contraseña antes de guardarse; si no coincide, se rechaza el archivo.'),
-
-                        TextInput::make('certificado_password')
-                            ->label('Contraseña del certificado')
-                            ->password()
-                            ->revealable()
-                            ->maxLength(255)
-                            ->requiredWith('certificado_upload')
-                            ->helperText('Requerida para validar el archivo subido. Se guarda cifrada.'),
                     ]),
 
-                Tab::make('Licencia')->icon('heroicon-o-shield-check')
-                    ->columnSpanFull()
-                    ->visible(fn () => app(LicenseService::class)->isEnabled())
-                    ->components([
-                        Text::make('Clave de licencia asignada a esta empresa. Cuando la validación de licencias está activada (LICENSE_ENABLED=true), el sistema verifica periódicamente que la licencia sea válida.')->color('gray')->columnSpanFull(),
-                        TextEntry::make('license_estado')
-                            ->label('Estado de la licencia')
-                            ->state(fn () => $this->estadoLicencia())
-                            ->columnSpanFull(),
+                    Tab::make('e-CF (PAC)')->icon('heroicon-o-document-check')
+                        ->columnSpanFull()
+                        ->columns(2)
+                        ->components([
+                            Text::make('Credenciales del proveedor autorizado de servicios (PAC) para emitir e-CF ante la DGII.')->color('gray')->columnSpanFull(),
+                            TextInput::make('dgii_api_key')
+                                ->label('API Key del PAC')
+                                ->password()
+                                ->revealable()
+                                // Credenciales del PAC: las dos o ninguna. No se exigen siempre porque una
+                                // empresa debe poder guardar sus datos antes de contratar el PAC;
+                                // EnvioEcfService bloquea el envío con un motivo claro si faltan.
+                                ->requiredWith('dgii_base_url')
+                                ->maxLength(255)
+                                ->helperText('Se guarda cifrada; nunca se muestra en reportes ni registros del sistema.')
+                                ->columnSpanFull(),
 
-                        TextInput::make('license_key')
-                            ->label('Clave de licencia')
-                            ->maxLength(255)
-                            ->helperText('La clave proporcionada por el proveedor para esta empresa.'),
-                    ]),
+                            Select::make('dgii_ambiente')
+                                ->label('Ambiente')
+                                ->options(collect(AmbienteEcf::cases())->mapWithKeys(
+                                    fn (AmbienteEcf $ambiente) => [$ambiente->value => $ambiente->etiqueta()]
+                                ))
+                                ->required(),
+
+                            TextInput::make('dgii_base_url')
+                                ->label('Base URL del PAC')
+                                ->helperText('Avanzado: solo cámbiala si el PAC te asignó una URL distinta.')
+                                ->url()
+                                ->requiredWith('dgii_api_key')
+                                ->maxLength(255),
+                        ]),
+
+                    Tab::make('Correo')->icon('heroicon-o-envelope')
+                        ->columnSpanFull()
+                        ->columns(2)
+                        ->components([
+                            Text::make('Las órdenes de compra salen desde este correo y el proveedor te responde aquí. En Gmail: activa la verificación en dos pasos y crea una "contraseña de aplicación" (myaccount.google.com/apppasswords); pega esa clave de 16 letras, no tu contraseña normal.')->color('gray')->columnSpanFull(),
+                            TextInput::make('correo_usuario')
+                                ->label('Correo Gmail')
+                                ->email()
+                                ->placeholder('tunegocio@gmail.com')
+                                ->requiredWith('correo_clave')
+                                ->maxLength(190),
+                            TextInput::make('correo_clave')
+                                ->label('Contraseña de aplicación')
+                                ->password()
+                                ->revealable()
+                                ->helperText('Se guarda cifrada. Déjala vacía para no cambiarla.')
+                                ->maxLength(100),
+                            TextInput::make('correo_host')
+                                ->label('Servidor SMTP (avanzado)')
+                                ->placeholder('smtp.gmail.com')
+                                ->maxLength(190),
+                            TextInput::make('correo_puerto')
+                                ->label('Puerto (avanzado)')
+                                ->numeric()
+                                ->placeholder('587'),
+                        ]),
+
+                    Tab::make('Certificado')->icon('heroicon-o-key')
+                        ->columnSpanFull()
+                        ->columns(2)
+                        ->components([
+                            Text::make('Firma las solicitudes ante el PAC. Se guarda en almacenamiento privado y no puede descargarse ni previsualizarse desde aquí; solo puede reemplazarse.')->color('gray')->columnSpanFull(),
+                            TextEntry::make('certificado_estado')
+                                ->label('Estado actual')
+                                ->state(fn () => $this->estadoCertificado())
+                                ->columnSpanFull(),
+
+                            FileUpload::make('certificado_upload')
+                                ->label('Reemplazar certificado')
+                                ->disk('local')
+                                ->directory('certificados/'.$this->empresa()->id)
+                                ->visibility('private')
+                                // El MIME real de un .p12 varía mucho entre sistemas (a menudo llega
+                                // como application/octet-stream): filtrar por extensión aquí es solo
+                                // una ayuda visual del selector de archivos, no la validación real,
+                                // que ocurre en save() abriendo el archivo con openssl_pkcs12_read().
+                                ->extraInputAttributes(['accept' => '.p12,.pfx'])
+                                ->maxSize(5120)
+                                ->downloadable(false)
+                                ->openable(false)
+                                ->previewable(false)
+                                ->helperText('Se valida junto con la contraseña antes de guardarse; si no coincide, se rechaza el archivo.'),
+
+                            TextInput::make('certificado_password')
+                                ->label('Contraseña del certificado')
+                                ->password()
+                                ->revealable()
+                                ->maxLength(255)
+                                ->requiredWith('certificado_upload')
+                                ->helperText('Requerida para validar el archivo subido. Se guarda cifrada.'),
+                        ]),
+
+                    Tab::make('Licencia')->icon('heroicon-o-shield-check')
+                        ->columnSpanFull()
+                        ->visible(fn () => app(LicenseService::class)->isEnabled())
+                        ->components([
+                            Text::make('Clave de licencia asignada a esta empresa. Cuando la validación de licencias está activada (LICENSE_ENABLED=true), el sistema verifica periódicamente que la licencia sea válida.')->color('gray')->columnSpanFull(),
+                            TextEntry::make('license_estado')
+                                ->label('Estado de la licencia')
+                                ->state(fn () => $this->estadoLicencia())
+                                ->columnSpanFull(),
+
+                            TextInput::make('license_key')
+                                ->label('Clave de licencia')
+                                ->maxLength(255)
+                                ->helperText('La clave proporcionada por el proveedor para esta empresa.'),
+                        ]),
                 ]),
             ]);
     }
@@ -305,6 +317,8 @@ class ManageEmpresa extends Page
                 'telefono' => $data['telefono'],
                 'whatsapp' => $data['whatsapp'] ?? null,
                 'direccion' => $data['direccion'],
+                'municipio' => $data['municipio'] ?? null,
+                'provincia' => $data['provincia'] ?? null,
                 'email' => $data['email'],
                 'logo' => $data['logo'],
             ]);

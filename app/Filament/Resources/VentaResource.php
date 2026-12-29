@@ -22,6 +22,7 @@ use App\Exceptions\VentaYaAnuladaException;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Filament\Resources\VentaResource\Pages;
 use App\Jobs\EnviarEcfJob;
+use App\Models\Cliente;
 use App\Models\Venta;
 use App\Services\ArqueoCajaService;
 use App\Services\Dgii\EnvioEcfService;
@@ -51,6 +52,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use RuntimeException;
 
 class VentaResource extends Resource
 {
@@ -575,6 +577,7 @@ class VentaResource extends Resource
 
                 self::refrescarEstadoAction(),
                 self::reintentarEnvioAction(),
+                self::reemitirRechazadaAction(),
             ])
             ->defaultSort('fecha', 'desc');
     }
@@ -665,6 +668,54 @@ class VentaResource extends Resource
                 EnviarEcfJob::dispatch($record);
 
                 Notification::make()->title('Reintento de envío encolado')->success()->send();
+            });
+    }
+
+    /**
+     * e-CF rechazado por la DGII: no se reenvía con el mismo e-NCF (la DGII no deja reusarlo).
+     * Se emite con el siguiente número; si el problema era el comprador, se corrige aquí.
+     */
+    public static function reemitirRechazadaAction(): Action
+    {
+        return Action::make('reemitirRechazada')
+            ->label('Emitir con nuevo e-NCF')
+            ->icon('heroicon-o-arrow-path-rounded-square')
+            ->color('danger')
+            ->visible(fn (Venta $record): bool => (auth()->user()?->can('ecf.gestionar') ?? false)
+                && ! $record->estaAnulada()
+                && $record->rechazadaPorLaDgii())
+            ->modalHeading('Emitir con nuevo e-NCF')
+            ->modalDescription(fn (Venta $record): string => "La DGII rechazó {$record->ncf}. Ese número ya no se puede usar: "
+                .'la venta se emite con el siguiente de la secuencia. Corrige primero lo que causó el rechazo.')
+            ->schema(fn (Venta $record): array => [
+                Select::make('cliente_id')
+                    ->label('Cliente')
+                    ->helperText('Cámbialo si el rechazo fue por el RNC o la cédula del comprador.')
+                    ->default($record->cliente_id)
+                    ->searchable()
+                    ->options(fn (): array => Cliente::query()
+                        ->where('empresa_id', $record->empresa_id)
+                        ->where('activo', true)
+                        ->orderBy('nombre')
+                        ->limit(500)
+                        ->get()
+                        ->mapWithKeys(fn (Cliente $c) => [$c->id => trim($c->nombre.' '.($c->documento ? "({$c->documento})" : ''))])
+                        ->all()),
+            ])
+            ->action(function (Venta $record, array $data): void {
+                try {
+                    $venta = app(VentaService::class)->reemitirRechazada(
+                        $record,
+                        filled($data['cliente_id'] ?? null) ? (int) $data['cliente_id'] : null,
+                        auth()->id(),
+                    );
+                } catch (VentaInvalidaException|RuntimeException $e) {
+                    Notification::make()->title(MensajeError::para($e))->danger()->send();
+
+                    return;
+                }
+
+                Notification::make()->title("Emitida con {$venta->ncf}; se está enviando a la DGII")->success()->send();
             });
     }
 

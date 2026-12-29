@@ -6,8 +6,10 @@ namespace App\Support;
 
 use App\Enums\FormaPago;
 use App\Enums\OrigenVenta;
+use App\Enums\TasaItbis;
 use App\Enums\TipoComprobante;
 use App\Models\Comanda;
+use App\Models\DetalleVenta;
 use App\Models\Empresa;
 use App\Models\SecuenciaNcf;
 use App\Models\Venta;
@@ -24,6 +26,10 @@ final class FacturaImpresa
     /** Título: el tipo de comprobante, o "Factura" si se vendió sin comprobante fiscal. */
     public static function titulo(Venta $venta): string
     {
+        if ($venta->esElectronica() && isset(RepresentacionImpresa::TITULOS[$venta->tipo_comprobante->value])) {
+            return RepresentacionImpresa::TITULOS[$venta->tipo_comprobante->value];
+        }
+
         if ($venta->tipo_comprobante !== null) {
             return str_replace(' (física)', '', $venta->etiquetaComprobante());
         }
@@ -38,6 +44,7 @@ final class FacturaImpresa
             $empresa->nombre_comercial && $empresa->nombre_comercial !== $empresa->razon_social ? $empresa->razon_social : null,
             $empresa->rnc ? "RNC: {$empresa->rnc}" : null,
             $empresa->direccion,
+            implode(', ', array_filter([$empresa->municipio, $empresa->provincia])) ?: null,
             $empresa->telefono ? "Tel: {$empresa->telefono}" : null,
             $empresa->whatsapp ? "WhatsApp: {$empresa->whatsapp}" : null,
             $empresa->email,
@@ -47,18 +54,29 @@ final class FacturaImpresa
     /** @return array<string, string> datos de la factura, sin los del cliente */
     public static function datos(Venta $venta): array
     {
+        $ecf = $venta->esElectronica();
+        // La representación impresa del e-CF lleva las fechas como dd-mm-aaaa.
+        $dia = $ecf ? 'd-m-Y' : 'd/m/Y';
+
         return array_filter([
             'Factura No.' => $venta->numeroTexto(),
             $venta->esElectronica() ? 'e-NCF' : 'NCF' => $venta->ncf ?? 'Sin comprobante fiscal',
-            'Válido hasta' => self::vencimientoNcf($venta)?->format('d/m/Y'),
-            'NCF modificado' => $venta->ncf_modifica,
-            'Fecha' => $venta->fecha->format('d/m/Y h:i A'),
+            $ecf ? 'Fecha vencimiento' : 'Válido hasta' => self::vencimientoNcf($venta)?->format($dia),
+            $ecf ? 'e-NCF modificado' : 'NCF modificado' => $venta->ncf_modifica,
+            'Motivo' => $ecf ? RepresentacionImpresa::motivoModificacion($venta) : null,
+            $ecf ? 'Fecha de emisión' : 'Fecha' => $venta->fecha->format($dia.' h:i A'),
             'Condición' => $venta->esACredito() ? 'Crédito' : 'Contado',
             'Vence' => $venta->esACredito() ? $venta->fecha_limite_pago?->format('d/m/Y') : null,
             'Moneda' => self::moneda($venta),
             'Atendido por' => $venta->user?->name,
             'Servicio' => $venta->origen === OrigenVenta::RESTAURANTE ? Comanda::where('venta_id', $venta->id)->first()?->titulo() : null,
         ], 'filled');
+    }
+
+    /** Artículo como sale en la factura. En un e-CF lo exento lleva una «E» delante. */
+    public static function articulo(Venta $venta, DetalleVenta $detalle): string
+    {
+        return ($venta->esElectronica() && $detalle->tasa_itbis === TasaItbis::EXENTO ? 'E ' : '').$detalle->descripcion;
     }
 
     /** @return array<string, string> */
@@ -87,6 +105,18 @@ final class FacturaImpresa
         }
 
         $gravado = bcadd((string) $venta->monto_gravado_18, (string) $venta->monto_gravado_16, 2);
+
+        if ($venta->esElectronica()) {
+            // Renglones que la DGII revisa en la representación impresa.
+            $gravado = bcadd($gravado, (string) $venta->monto_gravado_0, 2);
+
+            return [...$filas, ...array_filter([
+                'Subtotal gravado' => $hay($gravado) ? $n($gravado) : null,
+                'Subtotal exento' => $hay($venta->monto_exento) ? $n($venta->monto_exento) : null,
+                'ITBIS 18%' => $hay($venta->itbis_18) ? $n($venta->itbis_18) : null,
+                'ITBIS 16%' => $hay($venta->itbis_16) ? $n($venta->itbis_16) : null,
+            ]), 'Total ITBIS' => $n($venta->total_itbis)];
+        }
 
         if ($hay($venta->monto_exento)) {
             if ($hay($gravado)) {

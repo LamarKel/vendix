@@ -12,6 +12,8 @@ use App\Models\CuentaPorPagar;
 use App\Models\Producto;
 use App\Models\SecuenciaNcf;
 use App\Models\Venta;
+use App\Services\AlertaAntirroboService;
+use App\Services\AlertaRecepcionService;
 use App\Services\LicenseService;
 use App\Services\ReporteService;
 use App\Services\SecuenciaNcfService;
@@ -76,7 +78,7 @@ class AlertasWidget extends Widget
         $alertas = collect([
             TipoNotificacion::STOCK_BAJO->value => fn () => [...$this->alertasStockNegativo(), ...$this->alertasStockBajo()],
             TipoNotificacion::NCF_AGOTANDOSE->value => fn () => $this->alertasSecuenciasPorAgotarse(),
-            TipoNotificacion::ECF_RECHAZADO->value => fn () => [...$this->alertasEcfRechazado(), ...$this->alertasEcfPendiente()],
+            TipoNotificacion::ECF_RECHAZADO->value => fn () => [...$this->alertasEcfRechazado(), ...$this->alertasEcfSinEnviar(), ...$this->alertasEcfPendiente()],
             TipoNotificacion::CXC_VENCIDAS->value => fn () => $this->alertasCxcVencidas(),
             TipoNotificacion::CXP_VENCIDAS->value => fn () => $this->alertasCxpVencidas(),
             TipoNotificacion::RECEPCION_PENDIENTE->value => fn () => $this->alertasRecepcion(),
@@ -100,7 +102,7 @@ class AlertasWidget extends Widget
     {
         $usuario = auth()->user();
         $sucursal = $usuario?->can('sucursales.administrar') ? null : $usuario?->sucursal_id;
-        $servicio = app(\App\Services\AlertaRecepcionService::class);
+        $servicio = app(AlertaRecepcionService::class);
         $filas = $servicio->olvidada(Filament::getTenant(), $sucursal);
 
         return $filas->isEmpty() ? [] : [[
@@ -113,7 +115,7 @@ class AlertasWidget extends Widget
     /** @return array<int, array{color: string, titulo: string, detalle: string}> */
     private function alertasAntirrobo(): array
     {
-        return app(\App\Services\AlertaAntirroboService::class)->alertasDashboard(Filament::getTenant());
+        return app(AlertaAntirroboService::class)->alertasDashboard(Filament::getTenant());
     }
 
     /** @return array<int, array{color: string, titulo: string, detalle: string}> */
@@ -133,7 +135,7 @@ class AlertasWidget extends Widget
         return [[
             'color' => 'rojo',
             'titulo' => 'e-CF rechazado por la DGII',
-            'detalle' => "{$cantidad} comprobante(s) por corregir y reenviar, o anular",
+            'detalle' => "{$cantidad} comprobante(s) por corregir y emitir con nuevo e-NCF, o anular",
         ]];
     }
 
@@ -228,6 +230,42 @@ class AlertasWidget extends Widget
             'titulo' => 'Secuencia NCF por agotarse',
             'detalle' => "{$secuencia->prefijo} ({$secuencia->tipo_comprobante->etiqueta()}) — quedan {$servicio->restantes($secuencia)}",
         ])->all();
+    }
+
+    /**
+     * e-CF que nunca llegaron al proveedor (PAC caído, sin red): siguen PENDIENTE y
+     * sin `ecf_enviado_en`, que solo se llena cuando el proveedor responde. Se cuenta desde que se
+     * cobró la venta. Amarillo a la hora; rojo al día, porque la DGII da 72 h en contingencia.
+     *
+     * @return array<int, array{color: string, titulo: string, detalle: string}>
+     */
+    private function alertasEcfSinEnviar(): array
+    {
+        $fila = Venta::query()
+            ->where('empresa_id', $this->empresaId())
+            ->where('estado_fiscal', EstadoFiscal::PENDIENTE)
+            ->where('estado', '!=', EstadoVenta::ANULADA)
+            ->whereNull('ecf_enviado_en')
+            ->where('created_at', '<', Carbon::now()->subHour())
+            ->selectRaw('COUNT(*) as cantidad, MIN(created_at) as mas_antigua')
+            ->toBase()
+            ->first();
+
+        $cantidad = (int) ($fila->cantidad ?? 0);
+
+        if ($cantidad === 0) {
+            return [];
+        }
+
+        $masAntigua = Carbon::parse($fila->mas_antigua);
+        $grave = $masAntigua->lt(Carbon::now()->subDay());
+
+        return [[
+            'color' => $grave ? 'rojo' : 'amarillo',
+            'titulo' => 'e-CF sin enviar',
+            'detalle' => "{$cantidad} comprobante(s) cobrados que aún no llegan al servicio de facturación electrónica. El más antiguo: {$masAntigua->diffForHumans()}."
+                .($grave ? ' La DGII da 72 horas en contingencia: contacte a soporte.' : ' Se reintentan solos.'),
+        ]];
     }
 
     /** @return array<int, array{color: string, titulo: string, detalle: string}> */

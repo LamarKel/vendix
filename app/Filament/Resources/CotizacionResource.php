@@ -10,15 +10,22 @@ use App\Filament\Concerns\RestringidoPorModulo;
 use App\Filament\Resources\CotizacionResource\Pages;
 use App\Models\Cliente;
 use App\Models\Cotizacion;
+use App\Models\Descuento;
+use App\Models\Empresa;
 use App\Models\Producto;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\RepeatableEntry\TableColumn;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -27,6 +34,8 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 class CotizacionResource extends Resource
@@ -150,7 +159,7 @@ class CotizacionResource extends Resource
                                 }
                             }
 
-                            $lineas[(string) \Illuminate\Support\Str::uuid()] = [
+                            $lineas[(string) Str::uuid()] = [
                                 'producto_id' => $producto->id,
                                 'cantidad' => 1,
                                 'precio_unitario' => $producto->precio,
@@ -197,7 +206,7 @@ class CotizacionResource extends Resource
                                 ->live(onBlur: true)
                                 ->required(),
 
-                            \Filament\Forms\Components\Placeholder::make('importe')
+                            Placeholder::make('importe')
                                 ->hiddenLabel()
                                 ->content(fn (callable $get) => 'RD$ '.number_format(
                                     max(0, (float) $get('cantidad') * (float) $get('precio_unitario')), 2)),
@@ -210,7 +219,7 @@ class CotizacionResource extends Resource
                     Select::make('descuento_id')
                         ->label('Descuento general')
                         ->placeholder('Sin descuento')
-                        ->options(fn () => \App\Models\Descuento::where('empresa_id', $empresaId)
+                        ->options(fn () => Descuento::where('empresa_id', $empresaId)
                             ->where('activo', true)
                             ->where('en_cotizaciones', true)
                             ->orderBy('nombre')
@@ -218,28 +227,28 @@ class CotizacionResource extends Resource
                             ->mapWithKeys(fn ($d) => [$d->id => "{$d->nombre} (".rtrim(rtrim(number_format((float) $d->porcentaje, 2), '0'), '.').'%)']))
                         ->helperText('Solo los descuentos marcados para cotizaciones (Configuración → Descuentos). Aplica a todo el total.')
                         ->live()
-                        ->visible(fn () => \App\Models\Descuento::where('empresa_id', $empresaId)->where('activo', true)->where('en_cotizaciones', true)->exists())
+                        ->visible(fn () => Descuento::where('empresa_id', $empresaId)->where('activo', true)->where('en_cotizaciones', true)->exists())
                         ->columnSpan(1),
 
-                    \Filament\Forms\Components\Placeholder::make('resumen')
+                    Placeholder::make('resumen')
                         ->hiddenLabel()
                         ->content(function (callable $get) use ($empresaId) {
                             $lineas = collect($get('lineas') ?? []);
                             if ($lineas->isEmpty()) {
-                                return new \Illuminate\Support\HtmlString('<div style="text-align:center;padding:1.5rem;color:#94A3B8">Busca un producto arriba para agregarlo a la cotización.</div>');
+                                return new HtmlString('<div style="text-align:center;padding:1.5rem;color:#94A3B8">Busca un producto arriba para agregarlo a la cotización.</div>');
                             }
                             $subtotal = $lineas->sum(fn ($l) => max(0, (float) ($l['cantidad'] ?? 0) * (float) ($l['precio_unitario'] ?? 0)));
-                            $pct = (float) (\App\Models\Descuento::where('empresa_id', $empresaId)->find($get('descuento_id'))?->porcentaje ?? 0);
+                            $pct = (float) (Descuento::where('empresa_id', $empresaId)->find($get('descuento_id'))?->porcentaje ?? 0);
                             $desc = round($subtotal * $pct / 100, 2);
                             $lineaDesc = $desc > 0
                                 ? '<span style="color:#0B6E51">Descuento '.rtrim(rtrim(number_format($pct, 2), '0'), '.').'%: −RD$ '.number_format($desc, 2).'</span>'
                                 : '';
 
-                            return new \Illuminate\Support\HtmlString(
+                            return new HtmlString(
                                 '<div style="display:flex;justify-content:flex-end;gap:1.5rem;align-items:baseline;flex-wrap:wrap">'
                                 .'<span style="color:#64748B">'.$lineas->count().' '.($lineas->count() === 1 ? 'línea' : 'líneas').' · Subtotal RD$ '.number_format($subtotal, 2).'</span>'
                                 .$lineaDesc
-                                .'<span style="color:#64748B">Antes de ITBIS</span>'
+                                .'<span style="color:#64748B">'.(Empresa::find($empresaId)?->config()->aplica_itbis ? (Empresa::find($empresaId)->config()->precio_incluye_itbis ? 'ITBIS incluido' : 'Antes de ITBIS') : 'Total').'</span>'
                                 .'<strong style="font-size:1.4rem">RD$ '.number_format($subtotal - $desc, 2).'</strong></div>'
                             );
                         }),
@@ -321,7 +330,7 @@ class CotizacionResource extends Resource
 
     public static function infolist(Schema $schema): Schema
     {
-        $te = fn (string $campo) => \Filament\Infolists\Components\TextEntry::make($campo);
+        $te = fn (string $campo) => TextEntry::make($campo);
 
         return $schema->components([
             Section::make('Cotización')
@@ -343,13 +352,13 @@ class CotizacionResource extends Resource
 
             Section::make('Productos')
                 ->schema([
-                    \Filament\Infolists\Components\RepeatableEntry::make('detalles')
+                    RepeatableEntry::make('detalles')
                         ->hiddenLabel()
                         ->table([
-                            \Filament\Infolists\Components\RepeatableEntry\TableColumn::make('Producto'),
-                            \Filament\Infolists\Components\RepeatableEntry\TableColumn::make('Cantidad'),
-                            \Filament\Infolists\Components\RepeatableEntry\TableColumn::make('Precio'),
-                            \Filament\Infolists\Components\RepeatableEntry\TableColumn::make('Importe'),
+                            TableColumn::make('Producto'),
+                            TableColumn::make('Cantidad'),
+                            TableColumn::make('Precio'),
+                            TableColumn::make('Importe'),
                         ])
                         ->schema([
                             $te('producto.nombre'),
@@ -358,7 +367,7 @@ class CotizacionResource extends Resource
                             $te('subtotal')->money('DOP')->weight('bold'),
                         ]),
 
-                    \Filament\Schemas\Components\Grid::make(4)->schema([
+                    Grid::make(4)->schema([
                         $te('subtotal')->label('Subtotal')->money('DOP'),
                         $te('descuento')->label(fn (Cotizacion $record) => $record->descuentoGeneral
                             ? "Descuento ({$record->descuentoGeneral->nombre} ".rtrim(rtrim(number_format((float) $record->descuento_porcentaje, 2), '0'), '.').'%)'
@@ -371,7 +380,7 @@ class CotizacionResource extends Resource
         ]);
     }
 
-    public static function getEloquentQuery(): \Illuminate\Database\Eloquent\Builder
+    public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->with(['cliente', 'user', 'descuentoGeneral', 'venta']);
     }

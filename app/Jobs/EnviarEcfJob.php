@@ -60,13 +60,16 @@ class EnviarEcfJob implements ShouldBeUnique, ShouldQueue
      * "Reintentar envío". Un e-NCF que la DGII ya tiene (aceptado en cualquier variante) o que
      * está procesando (EN_PROCESO: se consulta con "Refrescar estado", no se reenvía) NO se
      * vuelve a mandar: sería un e-NCF duplicado. Solo PENDIENTE (nunca llegó / error de red) y
-     * RECHAZADO (corregido y reenviado). Nunca una venta anulada: su e-CF no debe salir.
+     * RECHAZADO por el propio ERP antes de enviar (corregido y reenviado). Un rechazo de la DGII
+     * no se reenvía con el mismo e-NCF: la DGII no deja reusarlo (VentaService::reemitirRechazada()).
+     * Nunca una venta anulada: su e-CF no debe salir.
      */
     public static function puedeEnviarse(Venta $venta): bool
     {
         return $venta->esElectronica()
             && ! $venta->estaAnulada()
-            && in_array($venta->estado_fiscal, [EstadoFiscal::PENDIENTE, EstadoFiscal::RECHAZADO], true);
+            && ($venta->estado_fiscal === EstadoFiscal::PENDIENTE
+                || ($venta->estado_fiscal === EstadoFiscal::RECHAZADO && ! $venta->rechazadaPorLaDgii()));
     }
 
     public function handle(EnvioEcfService $servicio): void

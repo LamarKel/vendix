@@ -11,8 +11,8 @@ use App\Models\SecuenciaNcf;
 use App\Models\User;
 use App\Models\Venta;
 use App\Services\VentaService;
+use App\Support\RepresentacionImpresa;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -101,10 +101,10 @@ class VentaComprobanteTest extends TestCase
         $html = view('ventas.comprobante', [
             'venta' => $venta,
             'empresa' => $venta->empresa,
-            'qrTimbre' => base64_encode((string) QrCode::format('png')->size(120)->generate($venta->dgii_url)),
+            'qrTimbre' => RepresentacionImpresa::qrSrc($venta),
         ])->render();
 
-        $this->assertStringContainsString('data:image/png;base64,', $html);
+        $this->assertStringContainsString('data:image/', $html);
         $this->assertStringContainsString($venta->codigo_seguridad, $html);
         $this->assertStringContainsString($venta->dgii_url, $html);
     }

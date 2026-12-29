@@ -64,7 +64,7 @@
                 <tr class="{{ $loop->even ? 'alt' : '' }}">
                     <td class="codigo">{{ $loop->iteration }}</td>
                     <td>
-                        {{ $detalle->descripcion }}
+                        {{ \App\Support\FacturaImpresa::articulo($venta, $detalle) }}
                         @if ($detalle->producto?->codigo)<br><span class="codigo">{{ $detalle->producto->codigo }}</span>@endif
                     </td>
                     <td class="num">{{ rtrim(rtrim(number_format((float) $detalle->cantidad, 3, '.', ''), '0'), '.') }}</td>
@@ -86,10 +86,10 @@
                 @if ($qrTimbre)
                     <table style="margin-top: 8px;">
                         <tr>
-                            <td style="width: 92px;"><img src="data:image/png;base64,{{ $qrTimbre }}" style="width: 86px; height: 86px;" alt="QR"></td>
+                            <td style="width: 27mm;"><img src="{{ $qrTimbre }}" style="width: 25mm; height: 25mm;" alt="QR"></td>
                             <td style="padding-left: 8px; font-size: 8px; color: #4B5563; vertical-align: middle;">
                                 @if ($venta->codigo_seguridad)<p>Código de seguridad: <b style="color: {{ $cs }};">{{ $venta->codigo_seguridad }}</b></p>@endif
-                                @if ($venta->ecf_fecha_firma)<p style="margin-top: 2px;">Fecha de firma digital: {{ $venta->ecf_fecha_firma->format('d/m/Y H:i:s') }}</p>@endif
+                                @if ($venta->ecf_fecha_firma)<p style="margin-top: 2px;">Fecha de firma digital: {{ $venta->ecf_fecha_firma->format('d-m-Y H:i:s') }}</p>@endif
                                 <p style="margin-top: 2px;">Escanee el código para validar este e-CF en la DGII.</p>
                                 @if ($venta->dgii_url)<p style="margin-top: 2px; font-size: 6.5px; color: #9CA3AF; word-break: break-all;">{{ $venta->dgii_url }}</p>@endif
                             </td>

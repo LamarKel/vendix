@@ -72,7 +72,7 @@ class EcfBuilderPresentacionesTest extends TestCase
         $item = app(EcfBuilder::class)->construir($venta)['ECF']['DetallesItems']['Item'][0];
 
         $this->assertSame('Refresco Cola - Caja', $item['NombreItem']);
-        $this->assertSame('1.000', $item['CantidadItem']);
+        $this->assertSame('1', $item['CantidadItem']);
         $this->assertSame('1000.00', $item['PrecioUnitarioItem']);
         $this->assertSame('1000.00', $item['MontoItem']);
         $this->assertSame('43', $item['UnidadMedida']);
@@ -107,11 +107,18 @@ class EcfBuilderPresentacionesTest extends TestCase
         $item = app(EcfBuilder::class)->construir($venta)['ECF']['DetallesItems']['Item'][0];
 
         $this->assertSame('Habichuelas', $item['NombreItem']);
-        $this->assertSame('1.600', $item['CantidadItem']);
+        $this->assertSame('1.6', $item['CantidadItem']);
         $this->assertSame('45.00', $item['PrecioUnitarioItem']);
         $this->assertSame('72.00', $item['MontoItem']);
-        // El peso sigue reportándose como unidad de medida 43 (no hay código DGII dedicado para
-        // "libra"/"kg" en este catálogo): el desglose de ITBIS y totales tampoco cambian.
-        $this->assertSame('43', $item['UnidadMedida']);
+        $this->assertSame('23', $item['UnidadMedida']);   // libra en la Tabla IV de la DGII
+
+        // La DGII admite 2 decimales de cantidad: 1.237 lb se declara 1.24 y el importe no cambia.
+        $venta = app(VentaService::class)->registrar([
+            'cliente_id' => $venta->cliente_id,
+            'lineas' => [['producto_id' => $producto->id, 'cantidad' => 1.237, 'precio_unitario' => 45]],
+        ], $this->empresaDefault)->refresh();
+        $item = app(EcfBuilder::class)->construir($venta)['ECF']['DetallesItems']['Item'][0];
+        $this->assertSame(['1.24', '55.67'], [$item['CantidadItem'], $item['MontoItem']]);
+        $this->assertEqualsWithDelta(55.67, 1.24 * (float) $item['PrecioUnitarioItem'], 0.01);
     }
 }

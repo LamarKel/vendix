@@ -6,9 +6,10 @@ namespace App\Http\Controllers;
 
 use App\Enums\AnchoPapel;
 use App\Models\Venta;
+use App\Support\EstiloPdf;
+use App\Support\RepresentacionImpresa;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 /**
  * Ticket térmico (80mm/58mm) para impresión NAVEGADOR: el navegador decide la impresora física,
@@ -22,15 +23,16 @@ class VentaTicketController extends Controller
         // BelongsToTenant de Filament), así que la pertenencia a la empresa se verifica a mano.
         abort_unless($request->user()->perteneceAEmpresa($venta->empresa_id), 403);
 
+        RepresentacionImpresa::esperarFirma($venta);
         $venta->load('detalles.producto', 'cliente', 'user');
 
         return view('ventas.ticket', [
             'venta' => $venta,
             'empresa' => $venta->empresa,
-            'logo' => \App\Support\EstiloPdf::para($venta->empresa)['logoPdf'],
+            'logo' => EstiloPdf::para($venta->empresa)['logoPdf'],
             'anchoPapel' => AnchoPapel::tryFrom((string) $request->query('ancho')) ?? AnchoPapel::MM80,
-            'qrTimbre' => \App\Support\RepresentacionImpresa::qrBase64($venta),
-            'leyendaFiscal' => \App\Support\RepresentacionImpresa::leyenda($venta),
+            'qrTimbre' => RepresentacionImpresa::qrSrc($venta),
+            'leyendaFiscal' => RepresentacionImpresa::leyenda($venta),
         ]);
     }
 }

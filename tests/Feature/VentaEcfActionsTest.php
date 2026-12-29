@@ -7,6 +7,7 @@ use App\Enums\TasaItbis;
 use App\Enums\TipoComprobante;
 use App\Enums\TipoProducto;
 use App\Filament\Resources\VentaResource\Pages\ListVentas;
+use App\Filament\Widgets\AlertasWidget;
 use App\Jobs\EnviarEcfJob;
 use App\Models\Cliente;
 use App\Models\Producto;
@@ -140,5 +141,37 @@ class VentaEcfActionsTest extends TestCase
             ->assertHasNoTableActionErrors();
 
         Queue::assertPushedOn('ecf', EnviarEcfJob::class, fn (EnviarEcfJob $job) => $job->venta->is($venta));
+    }
+
+    public function test_un_rechazado_por_la_dgii_se_emite_con_otro_numero_desde_la_lista(): void
+    {
+        $venta = $this->crearVentaAceptada();
+        $viejo = $venta->ncf;
+        $usuario = $this->usuarioConPermisos(['ventas.ver', 'ecf.gestionar']);
+
+        Livewire::actingAs($usuario)->test(ListVentas::class)->assertTableActionHidden('reemitirRechazada', $venta);
+
+        $venta->update(['estado_fiscal' => EstadoFiscal::RECHAZADO, 'pac_id' => 'track-1']);
+
+        Livewire::actingAs($this->usuarioConPermisos(['ventas.ver']))->test(ListVentas::class)->assertTableActionHidden('reemitirRechazada', $venta);
+        Livewire::actingAs($usuario)->test(ListVentas::class)
+            ->assertTableActionHidden('reintentarEnvio', $venta)
+            ->callTableAction('reemitirRechazada', $venta)
+            ->assertHasNoTableActionErrors();
+
+        $venta->refresh();
+        $this->assertNotSame($viejo, $venta->ncf);
+        $this->assertSame($viejo, $venta->ncf_rechazados[0]['ncf']);
+        $this->assertSame(EstadoFiscal::ACEPTADO, $venta->estado_fiscal);
+    }
+
+    public function test_avisa_de_un_ecf_que_no_ha_salido(): void
+    {
+        $venta = $this->crearVentaAceptada();
+        $venta->forceFill(['estado_fiscal' => EstadoFiscal::PENDIENTE, 'ecf_enviado_en' => null, 'created_at' => now()->subDays(2), 'fecha' => now()->subDays(2)])->saveQuietly();
+
+        $alertas = (new \ReflectionMethod(AlertasWidget::class, 'alertasEcfSinEnviar'))->invoke(app(AlertasWidget::class));
+        $this->assertCount(1, $alertas);
+        $this->assertStringContainsString('72', json_encode($alertas));
     }
 }

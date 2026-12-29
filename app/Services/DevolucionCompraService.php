@@ -11,6 +11,8 @@ use App\Models\DetalleCompra;
 use App\Models\DetalleDevolucionCompra;
 use App\Models\DevolucionCompra;
 use App\Models\Empresa;
+use App\Models\Localidad;
+use App\Models\MovimientoInventario;
 use App\Models\Producto;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -83,8 +85,9 @@ class DevolucionCompraService
                 $porcentaje = $detalleCompra->tasa_itbis->porcentaje();
                 $porcentajeStr = (string) $porcentaje;
 
-                $subtotal = bcmul($costoStr, $cantidadStr, 2);
-                $itbisMonto = bcdiv(bcmul($subtotal, $porcentajeStr, 4), '100', 2);
+                // Redondeado como en la compra (CompraService), no truncado.
+                $subtotal = bcadd(bcmul($costoStr, $cantidadStr, 6), '0.005', 2);
+                $itbisMonto = bcadd(bcdiv(bcmul($subtotal, $porcentajeStr, 6), '100', 6), '0.005', 2);
 
                 $lineasCalc[] = [
                     'detalle_compra_id' => $detalleCompra->id,
@@ -178,7 +181,7 @@ class DevolucionCompraService
                         $devolucion->id,
                         $userId,
                         "Anulación devolución #{$devolucion->id}",
-                        localidad: \App\Models\Localidad::find(\App\Models\MovimientoInventario::query()
+                        localidad: Localidad::find(MovimientoInventario::query()
                             ->where('empresa_id', $devolucion->empresa_id)
                             ->where('origen', OrigenMovimiento::DEVOLUCION_COMPRA->value)
                             ->where('referencia_id', $devolucion->id)
@@ -226,8 +229,8 @@ class DevolucionCompraService
             };
         }
 
-        $itbis18 = bcmul($montoGravado18, '0.18', 2);
-        $itbis16 = bcmul($montoGravado16, '0.16', 2);
+        $itbis18 = bcadd(bcmul($montoGravado18, '0.18', 6), '0.005', 2);
+        $itbis16 = bcadd(bcmul($montoGravado16, '0.16', 6), '0.005', 2);
         $totalItbis = bcadd($itbis18, $itbis16, 2);
 
         return [

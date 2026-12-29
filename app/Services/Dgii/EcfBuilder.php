@@ -6,10 +6,12 @@ use App\Enums\TasaItbis;
 use App\Enums\TipoComprobante;
 use App\Enums\TipoPago;
 use App\Enums\TipoProducto;
+use App\Enums\TipoVenta;
 use App\Exceptions\EcfInvalidoException;
 use App\Models\DetalleVenta;
 use App\Models\SecuenciaNcf;
 use App\Models\Venta;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
@@ -23,6 +25,8 @@ class EcfBuilder
     public function construir(Venta $venta): array
     {
         $venta->loadMissing(['detalles.producto', 'cliente']);
+        // montoItem() lee la configuración de la empresa desde cada línea: sin una consulta por línea.
+        $venta->detalles->each->setRelation('venta', $venta);
 
         $this->validar($venta);
 
@@ -67,7 +71,7 @@ class EcfBuilder
      *
      * @return array<string, mixed>
      */
-    private function informacionReferencia(Venta $venta): array
+    public function informacionReferencia(Venta $venta): array
     {
         if (blank($venta->ncf_modifica)) {
             return [];
@@ -189,8 +193,9 @@ class EcfBuilder
             $idDoc['IndicadorNotaCredito'] = $original !== null && $original->fecha->diffInDays($venta->fecha) > 30 ? '1' : '0';
         }
 
-        if ($venta->empresa->config()->precio_incluye_itbis) {
-            $idDoc['IndicadorMontoGravado'] = '1';
+        // Obligatorio si hay algo gravado: 1 = las líneas van con su ITBIS dentro; 0 = sin él. Todo exento: no va.
+        if ($this->esPositivo((string) $venta->monto_gravado_18) || $this->esPositivo((string) $venta->monto_gravado_16) || $this->esPositivo((string) $venta->monto_gravado_0)) {
+            $idDoc['IndicadorMontoGravado'] = $venta->empresa->config()->precio_incluye_itbis ? '1' : '0';
         }
 
         if (! in_array($venta->tipo_comprobante, [TipoComprobante::FACTURA_CONSUMO, TipoComprobante::NOTA_CREDITO], true)) {
@@ -204,7 +209,8 @@ class EcfBuilder
             if ($venta->fecha_limite_pago !== null) {
                 $idDoc['FechaLimitePago'] = $venta->fecha_limite_pago->format('d-m-Y');
             }
-        } else {
+        } elseif ($venta->tipo_comprobante !== TipoComprobante::NOTA_CREDITO) {
+            // La Nota de Crédito (34) no lleva formas de pago en el formato de la DGII.
             $idDoc['TablaFormasPago'] = ['FormaDetalle' => $this->formasDetalle($venta)];
         }
 
@@ -302,9 +308,9 @@ class EcfBuilder
             'NombreItem' => mb_substr((string) $detalle->descripcion, 0, 80),
             'IndicadorBienoServicio' => $detalle->producto->tipo === TipoProducto::SERVICIO ? '2' : '1',
             'CantidadItem' => $cantidad,
-            'UnidadMedida' => $detalle->producto->tipo === TipoProducto::SERVICIO ? '1' : '43',
+            'UnidadMedida' => $this->unidadMedida($detalle),
             'PrecioUnitarioItem' => $precio,
-            'MontoItem' => $this->monto($detalle->subtotal),
+            'MontoItem' => $this->monto($this->montoItem($detalle)),
         ];
 
         if ($this->esPositivo($detalle->descuento)) {
@@ -320,22 +326,62 @@ class EcfBuilder
     }
 
     /**
-     * CantidadItem admite solo 2 decimales; PrecioUnitarioItem, 4. Un plato compartido entre tres
-     * (0.333) se declara como 0.33 con el precio ajustado para que el monto de la línea no cambie.
+     * CantidadItem admite solo 2 decimales en el formato e-CF; PrecioUnitarioItem, 4. Una venta
+     * por peso de 1.237 lb se declara como 1.24 lb y el precio unitario se ajusta (4 decimales)
+     * para que cantidad × precio siga dando el mismo monto de la línea.
      *
      * @return array{0: string, 1: string}
      */
     private function cantidadYPrecio(DetalleVenta $detalle): array
     {
         $cantidad = (string) $detalle->cantidad;
+        $precio = $this->monto($detalle->precio_unitario);
+        $dosDecimales = bcadd($cantidad, '0', 2);
 
-        if (bccomp($cantidad, bcadd($cantidad, '0', 2), 6) === 0) {
-            return [$cantidad, $this->monto($detalle->precio_unitario)];
+        if (bccomp($cantidad, $dosDecimales, 6) === 0) {
+            return [$this->sinCerosDeMas($dosDecimales), $precio];
         }
 
         $redondeada = number_format(max(0.01, round((float) $cantidad, 2)), 2, '.', '');
+        $bruto = bcadd($this->montoItem($detalle), (string) $detalle->descuento, 2);
+        $ajustado = number_format(round((float) $bruto / (float) $redondeada, 4), 4, '.', '');
 
-        return [$redondeada, number_format(round((float) $detalle->precio_unitario * (float) $cantidad / (float) $redondeada, 4), 4, '.', '')];
+        return [$this->sinCerosDeMas($redondeada), $ajustado];
+    }
+
+    /**
+     * MontoItem = precio × cantidad − descuento, en las mismas unidades que el precio. Con
+     * IndicadorMontoGravado = 1 (precios con ITBIS incluido) la línea va CON su ITBIS: la DGII
+     * divide la suma de MontoItem entre (1 + tasa) para obtener MontoGravadoI1. Antes se mandaba
+     * la base sin ITBIS y el e-CF no cuadraba (cantidad × precio − descuento ≠ MontoItem).
+     */
+    private function montoItem(DetalleVenta $detalle): string
+    {
+        $base = (string) $detalle->subtotal;
+
+        return $detalle->venta->empresa->config()->precio_incluye_itbis
+            ? bcadd($base, (string) ($detalle->itbis_monto ?? '0'), 2)
+            : bcadd($base, '0', 2);
+    }
+
+    /** Tabla IV de la DGII: 43 = unidad (también servicios: la tabla no los tiene y el 1 es «barril»); por peso, 23 = libra y 21 = kilogramo. */
+    private function unidadMedida(DetalleVenta $detalle): string
+    {
+        if ($detalle->producto->tipo_venta !== TipoVenta::PESADO) {
+            return '43';
+        }
+
+        return match ($detalle->producto->unidad_base) {
+            'libra', 'lb' => '23',
+            'kilogramo', 'kg' => '21',
+            default => '43',
+        };
+    }
+
+    /** "3.00" → "3", "1.50" → "1.5": el formato acepta ambos, sin ceros sobra el XML es más limpio. */
+    private function sinCerosDeMas(string $numero): string
+    {
+        return str_contains($numero, '.') ? rtrim(rtrim($numero, '0'), '.') : $numero;
     }
 
     /** @return list<array{FormaPago: string, MontoPago: string}> */
@@ -383,27 +429,34 @@ class EcfBuilder
 
     private function fechaVencimientoSecuencia(Venta $venta): string
     {
+        $vencimiento = $this->vencimientoSecuencia($venta);
+
+        if ($vencimiento === null) {
+            throw new EcfInvalidoException(
+                "No se encontró la fecha de vencimiento de la secuencia del e-NCF «{$venta->ncf}» (venta #{$venta->id}). "
+                .'Verifique que el rango en Secuencias NCF tenga una fecha de vencimiento.'
+            );
+        }
+
+        return $vencimiento->format('d-m-Y');
+    }
+
+    /** Vencimiento del rango de secuencias al que pertenece el e-NCF de la venta (también lo imprime la RI). */
+    public function vencimientoSecuencia(Venta $venta): ?Carbon
+    {
         $ncf = (string) $venta->ncf;
         $tipo = $venta->tipo_comprobante;
         $prefijo = 'E'.$tipo->value;
         $numero = (int) substr($ncf, strlen($prefijo));
 
-        $secuencia = SecuenciaNcf::query()
+        return SecuenciaNcf::query()
             ->where('empresa_id', $venta->empresa_id)
             ->where('tipo_comprobante', $tipo)
             ->where('prefijo', $prefijo)
             ->where('secuencia_desde', '<=', $numero)
             ->where('secuencia_hasta', '>=', $numero)
-            ->first();
-
-        if ($secuencia === null || $secuencia->vencimiento === null) {
-            throw new EcfInvalidoException(
-                "No se encontró la fecha de vencimiento de la secuencia del e-NCF «{$ncf}» (venta #{$venta->id}). "
-                .'Verifique que el rango en Secuencias NCF tenga una fecha de vencimiento.'
-            );
-        }
-
-        return $secuencia->vencimiento->format('d-m-Y');
+            ->first()
+            ?->vencimiento;
     }
 
     private function monto(string $valor): string
@@ -413,6 +466,6 @@ class EcfBuilder
 
     private function esPositivo(string $valor): bool
     {
-        return bccomp($valor, '0', 2) > 0;
+        return $valor !== '' && bccomp($valor, '0', 2) > 0;
     }
 }

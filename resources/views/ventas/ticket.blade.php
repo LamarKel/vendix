@@ -40,7 +40,7 @@
         <div class="separador"></div>
 
         @foreach ($venta->detalles as $detalle)
-            <p>{{ $detalle->descripcion }}</p>
+            <p>{{ \App\Support\FacturaImpresa::articulo($venta, $detalle) }}</p>
             <table>
                 <tr>
                     <td>{{ rtrim(rtrim(number_format((float) $detalle->cantidad, 3, '.', ''), '0'), '.') }} x {{ number_format((float) $detalle->precio_unitario, 2) }}</td>
@@ -97,9 +97,9 @@
 
         @if ($qrTimbre)
             <div class="separador"></div>
-            <img src="data:image/png;base64,{{ $qrTimbre }}" class="qr" alt="QR del timbre fiscal">
+            <img src="{{ $qrTimbre }}" class="qr" alt="QR del timbre fiscal">
             @if ($venta->ecf_fecha_firma)
-                <p class="centro">Firma: {{ $venta->ecf_fecha_firma->format('d/m/Y H:i:s') }}</p>
+                <p class="centro">Fecha de firma digital: {{ $venta->ecf_fecha_firma->format('d-m-Y H:i:s') }}</p>
             @endif
             <p class="centro">Código de seguridad:</p>
             <p class="centro negrita">{{ $venta->codigo_seguridad }}</p>

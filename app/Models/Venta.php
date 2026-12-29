@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AmbienteEcf;
+use App\Enums\EstadoDespacho;
 use App\Enums\EstadoFiscal;
 use App\Enums\EstadoVenta;
 use App\Enums\FormaPago;
@@ -11,6 +12,7 @@ use App\Enums\OrigenVenta;
 use App\Enums\TipoComprobante;
 use App\Enums\TipoPago;
 use App\Observers\VentaObserver;
+use App\Support\Respaldo\OperacionesRespaldo;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -40,14 +42,14 @@ class Venta extends Model
         'itbis_18', 'itbis_16', 'total_itbis', 'total',
         'estado', 'estado_fiscal', 'ecf_track_id',
         'pac_id', 'codigo_seguridad', 'dgii_url', 'xml_url', 'ambiente',
-        'ecf_enviado_en', 'ecf_fecha_firma', 'ecf_respuesta',
+        'ecf_enviado_en', 'ecf_fecha_firma', 'ecf_respuesta', 'ncf_rechazados',
         'motivo_anulacion', 'anulada_en', 'anulada_por', 'tipo_anulacion_608',
         // Devolución (la nota de crédito): cómo y cuánto se reembolsó, y cuánto se rebajó de la CxC.
         'forma_reembolso', 'monto_reembolso', 'monto_rebaja_cxc',
     ];
 
     protected $casts = [
-        'estado_despacho' => \App\Enums\EstadoDespacho::class,
+        'estado_despacho' => EstadoDespacho::class,
         'tipo_comprobante' => TipoComprobante::class,
         'origen' => OrigenVenta::class,
         'estado' => EstadoVenta::class,
@@ -65,6 +67,7 @@ class Venta extends Model
         'ecf_fecha_firma' => 'datetime',
         'anulada_en' => 'datetime',
         'ecf_respuesta' => 'array',
+        'ncf_rechazados' => 'array',
         'numero' => 'integer',
         'tasa_cambio' => 'decimal:4',
         'subtotal' => 'decimal:2',
@@ -88,7 +91,7 @@ class Venta extends Model
         // Número de factura, corrido por empresa. El candado dura hasta el final de la transacción de la
         // venta: dos cajas nunca toman el mismo. Una PC de respaldo no numera (lo hace el VPS al recibirla).
         static::creating(function (self $venta): void {
-            if ($venta->numero !== null || $venta->empresa_id === null || \App\Support\Respaldo\OperacionesRespaldo::activo()) {
+            if ($venta->numero !== null || $venta->empresa_id === null || OperacionesRespaldo::activo()) {
                 return;
             }
 
@@ -200,6 +203,16 @@ class Venta extends Model
     }
 
     /**
+     * Rechazada por la DGII (llegó al PAC/API: tiene pac_id). Ese e-NCF ya no se puede usar: se
+     * vuelve a emitir con otro número. Un rechazo del propio ERP antes de enviar (falta la URL
+     * del PAC, datos inválidos) no llegó a la DGII y sí se reenvía con el mismo número.
+     */
+    public function rechazadaPorLaDgii(): bool
+    {
+        return $this->estado_fiscal === EstadoFiscal::RECHAZADO && $this->pac_id !== null;
+    }
+
+    /**
      * Base imponible neta (sin ITBIS, ya descontado el descuento global) = suma de las líneas:
      * subtotal es BRUTO y el descuento global se prorratea en las líneas antes del ITBIS (ver
      * VentaService::calcularLineas()). Es el "Monto facturado" del 607 y el subtotal que imprimen
@@ -266,17 +279,17 @@ class Venta extends Model
             ->useLogName('Ventas');
     }
 
-    public function sucursal(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function sucursal(): BelongsTo
     {
         return $this->belongsTo(Sucursal::class);
     }
 
-    public function entregaDelivery(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function entregaDelivery(): HasOne
     {
         return $this->hasOne(EntregaDelivery::class);
     }
 
-    public function despachos(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function despachos(): HasMany
     {
         return $this->hasMany(Despacho::class);
     }

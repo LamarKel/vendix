@@ -22,21 +22,26 @@ use App\Exceptions\SecuenciaNcfAgotadaException;
 use App\Exceptions\StockInsuficienteException;
 use App\Exceptions\VentaInvalidaException;
 use App\Exceptions\VentaYaAnuladaException;
+use App\Jobs\EnviarEcfJob;
 use App\Models\ArqueoCaja;
 use App\Models\Caja;
 use App\Models\Cliente;
 use App\Models\Descuento;
+use App\Models\DetalleVentaConsumo;
 use App\Models\Empresa;
 use App\Models\EmpresaConfiguracion;
-use App\Models\DetalleVentaConsumo;
+use App\Models\Localidad;
 use App\Models\Producto;
 use App\Models\ProductoComponente;
 use App\Models\ProductoPresentacion;
+use App\Models\Sucursal;
 use App\Models\User;
 use App\Models\Venta;
 use App\Strategies\Impuesto\ConItbisIncluido;
 use App\Strategies\Impuesto\ImpuestoStrategy;
 use App\Strategies\Impuesto\SinItbisIncluido;
+use App\Support\Respaldo\OperacionesRespaldo;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 class VentaService
@@ -52,14 +57,14 @@ class VentaService
     /** Solo al reproducir en el VPS una venta hecha sin internet en una PC de respaldo. */
     private ?string $ncfDelRespaldo = null;
 
-    private ?\Carbon\CarbonInterface $fechaDelRespaldo = null;
+    private ?CarbonInterface $fechaDelRespaldo = null;
 
     /**
      * VPS: vuelve a registrar una venta que una PC de respaldo hizo sin internet, con el NCF que
      * ya salió impreso (de su bloque apartado) y la hora real. El inventario puede quedar en
      * negativo: la mercancía ya salió de la tienda y la venta no se puede rechazar.
      */
-    public function registrarDesdeRespaldo(array $datos, Empresa $empresa, ?string $ncf, \Carbon\CarbonInterface $fecha): Venta
+    public function registrarDesdeRespaldo(array $datos, Empresa $empresa, ?string $ncf, CarbonInterface $fecha): Venta
     {
         $this->ncfDelRespaldo = $ncf;
         $this->fechaDelRespaldo = $fecha;
@@ -232,6 +237,8 @@ class VentaService
                 throw new VentaInvalidaException('Una venta a crédito requiere seleccionar un cliente.');
             }
 
+            $datos = $this->resolverPago($datos, $total, $tipoPago);
+
             // Se asigna DESPUÉS de validar: si algo más falla y la transacción hace rollback, el
             // NCF no se "quema" (el contador también se revierte). Todo tipo_comprobante de venta
             // —físico o electrónico— consume una secuencia real: la diferencia entre B y E es
@@ -306,7 +313,7 @@ class VentaService
             // local del inventario puede ir atrasada y la venta no se puede rechazar.
             $permitirNegativo = $config->permite_stock_negativo
                 || $this->fechaDelRespaldo !== null
-                || \App\Support\Respaldo\OperacionesRespaldo::activo();
+                || OperacionesRespaldo::activo();
 
             $salidas = [];
 
@@ -358,7 +365,7 @@ class VentaService
             }
 
             // Sin internet en una PC de respaldo: se anota para subirla al VPS (misma transacción).
-            \App\Support\Respaldo\OperacionesRespaldo::anotar('venta', [
+            OperacionesRespaldo::anotar('venta', [
                 'datos' => $datos,
                 'ncf' => $ncf,
                 'fecha' => $venta->fecha?->toIso8601String() ?? now()->toIso8601String(),
@@ -366,6 +373,112 @@ class VentaService
 
             return $venta->load('detalles.producto', 'cliente');
         });
+    }
+
+    /**
+     * e-CF rechazado por la DGII: su e-NCF no se puede reusar. La venta (líneas, pago, stock y
+     * caja) queda igual y se emite con el siguiente número de la misma secuencia; el rechazado
+     * queda en `ncf_rechazados` con su motivo. Si el rechazo fue por el comprador (RNC mal
+     * digitado, suspendido...), se puede cambiar el cliente en el mismo paso.
+     *
+     * @throws VentaInvalidaException
+     */
+    public function reemitirRechazada(Venta $venta, ?int $clienteId = null, ?int $userId = null): Venta
+    {
+        $venta = DB::transaction(function () use ($venta, $clienteId, $userId) {
+            $venta = Venta::lockForUpdate()->findOrFail($venta->id);
+
+            if ($venta->estaAnulada() || ! $venta->rechazadaPorLaDgii()) {
+                throw new VentaInvalidaException('Solo una venta con e-CF rechazado por la DGII se vuelve a emitir con otro e-NCF.');
+            }
+
+            $empresa = $venta->empresa;
+
+            if ($clienteId !== null && $clienteId !== $venta->cliente_id) {
+                $cliente = Cliente::where('empresa_id', $empresa->id)->find($clienteId)
+                    ?? throw new VentaInvalidaException('El cliente no pertenece a esta empresa.');
+
+                if ($venta->tipo_pago === TipoPago::CREDITO) {
+                    throw new VentaInvalidaException('Esta venta tiene una cuenta por cobrar a nombre del cliente actual: no se puede cambiar de cliente.');
+                }
+
+                $venta->cliente_id = $cliente->id;
+            }
+
+            $venta->setRelation('cliente', $venta->cliente()->first());
+
+            if ($venta->requiereComprador() && blank($venta->cliente?->documento)) {
+                throw new VentaInvalidaException('Este comprobante requiere un cliente con RNC o cédula.');
+            }
+
+            $historial = $venta->ncf_rechazados ?? [];
+            $historial[] = [
+                'ncf' => $venta->ncf,
+                'motivo' => $venta->ecf_respuesta['mensajes'][0]['valor'] ?? $venta->ecf_respuesta['error'] ?? null,
+                'rechazado_en' => now()->toIso8601String(),
+                'user_id' => $userId,
+            ];
+
+            $venta->fill([
+                'ncf' => $this->ncfService->siguiente($venta->tipo_comprobante, $empresa),
+                'ncf_rechazados' => $historial,
+                'estado_fiscal' => EstadoFiscal::PENDIENTE,
+                'pac_id' => null,
+                'ecf_track_id' => null,
+                'codigo_seguridad' => null,
+                'dgii_url' => null,
+                'xml_url' => null,
+                'ecf_enviado_en' => null,
+                'ecf_fecha_firma' => null,
+                'ecf_respuesta' => null,
+            ])->save();
+
+            return $venta;
+        });
+
+        // Fuera de la transacción: el job lee la venta ya guardada.
+        EnviarEcfJob::dispatch($venta)->afterCommit();
+
+        return $venta->refresh();
+    }
+
+    /**
+     * Normaliza lo cobrado de contado en un solo lugar: ningún monto negativo, tarjeta + transferencia no
+     * pasan del total (solo el efectivo da vuelto), lo recibido cubre el total y el vuelto se recalcula.
+     * Son los montos que se declaran en el e-CF y cuadran la caja.
+     */
+    private function resolverPago(array $datos, string $total, TipoPago $tipoPago): array
+    {
+        $dinero = fn ($valor): string => blank($valor) ? '0.00' : number_format((float) $valor, 2, '.', '');
+
+        foreach (['monto_efectivo' => 'efectivo', 'monto_tarjeta' => 'tarjeta', 'monto_transferencia' => 'transferencia'] as $campo => $nombre) {
+            if (bccomp($dinero($datos[$campo] ?? null), '0', 2) < 0) {
+                throw new VentaInvalidaException("El monto en {$nombre} no puede ser negativo.");
+            }
+        }
+
+        // Sin montos (forma de pago pura): el total completo. Lo vendido sin internet ya se cobró: no se rechaza.
+        if ($tipoPago !== TipoPago::CONTADO || $this->fechaDelRespaldo !== null
+            || collect(['monto_efectivo', 'monto_tarjeta', 'monto_transferencia'])->every(fn ($c) => blank($datos[$c] ?? null))) {
+            return $datos;
+        }
+
+        $efectivo = $dinero($datos['monto_efectivo'] ?? null);
+        $noEfectivo = bcadd($dinero($datos['monto_tarjeta'] ?? null), $dinero($datos['monto_transferencia'] ?? null), 2);
+        $recibido = bcadd($efectivo, $noEfectivo, 2);
+
+        if (bccomp($noEfectivo, $total, 2) > 0) {
+            throw new VentaInvalidaException('Lo pagado con tarjeta o transferencia (RD$ '.number_format((float) $noEfectivo, 2).') pasa del total (RD$ '.number_format((float) $total, 2).').');
+        }
+
+        if (bccomp($recibido, $total, 2) < 0) {
+            throw new VentaInvalidaException('Lo recibido (RD$ '.number_format((float) $recibido, 2).') no cubre el total (RD$ '.number_format((float) $total, 2).').');
+        }
+
+        $vuelto = bcsub($recibido, $total, 2);
+        $datos['vuelto'] = bccomp($vuelto, '0', 2) > 0 ? $vuelto : null;
+
+        return $datos;
     }
 
     /**
@@ -644,8 +757,9 @@ class VentaService
                 $producto = Producto::where('empresa_id', $empresa->id)->findOrFail($detalle['producto_id']);
                 $cantidad = (string) ($detalle['cantidad'] ?? '1');
                 $tasaEfectiva = $config->aplica_itbis ? $producto->tasa_itbis : TasaItbis::CERO;
-                $base = bcmul($monto, $this->bcround((string) $cantidad, 4), 2);
-                $itbis = bcdiv(bcmul($base, (string) $tasaEfectiva->porcentaje(), 4), '100', 2);
+                // Redondeado, no truncado: 18 % de 10.55 = 1.899 → 1.90.
+                $base = $this->bcround(bcmul($monto, $this->bcround((string) $cantidad, 4), 6));
+                $itbis = $this->bcround(bcdiv(bcmul($base, (string) $tasaEfectiva->porcentaje(), 6), '100', 6));
 
                 $acumulado['subtotal'] = bcadd($acumulado['subtotal'], $base, 2);
                 $acumulado['total_itbis'] = bcadd($acumulado['total_itbis'], $itbis, 2);
@@ -1118,10 +1232,10 @@ class VentaService
     }
 
     /** Localidad de venta de la sucursal donde se hizo la venta (devoluciones y anulaciones vuelven ahí). */
-    private function localidadVentaDe(Venta $venta): \App\Models\Localidad
+    private function localidadVentaDe(Venta $venta): Localidad
     {
         $sucursal = $venta->sucursal_id !== null
-            ? \App\Models\Sucursal::where('empresa_id', $venta->empresa_id)->find($venta->sucursal_id)
+            ? Sucursal::where('empresa_id', $venta->empresa_id)->find($venta->sucursal_id)
             : null;
 
         return $this->localidades->localidadDeVenta($sucursal ?? $this->localidades->principal($venta->empresa));

@@ -453,16 +453,30 @@ Flujo: `VentaService` → `VentaObserver` → `EnviarEcfJob` (cola `ecf`) →
   el builder (44, 45, 46), aunque tengan secuencia cargada.
 - `TasaItbis::EXENTO` (`IndicadorFacturacion` = 4) es distinto de `TasaItbis::CERO`
   (`IndicadorFacturacion` = 3): exento no graba ITBIS y va a `MontoExento`, no a `MontoGravadoI3`.
-- `IndicadorMontoGravado` (no `IndicadorServicioTodoIncluido`) se usa cuando
-  `precio_incluye_itbis` es `true`.
+- `IndicadorMontoGravado` va siempre que haya algo gravado: 1 si `precio_incluye_itbis`, 0 si no.
+- `MontoItem` = precio × cantidad − descuento en las unidades del precio (`EcfBuilder::montoItem()`): con ITBIS incluido
+  va CON su ITBIS; los totales siempre sin él. `CantidadItem` admite 2 decimales: 1.237 lb sale 1.24 con el precio
+  ajustado para que `MontoItem` no cambie. `UnidadMedida`: 43 unidad y servicios, 23 libra, 21 kilogramo.
+- La Nota de Crédito (34) no lleva `TablaFormasPago`.
+- Rechazados: un e-NCF rechazado por la DGII (`Venta::rechazadaPorLaDgii()`: RECHAZADO con `pac_id`) no se reusa.
+  «Emitir con nuevo e-NCF» (`VentaService::reemitirRechazada()`, `ecf.gestionar`) toma el siguiente número, guarda el viejo en
+  `ventas.ncf_rechazados` y deja corregir el cliente. Un rechazo propio antes de enviar (sin `pac_id`) sí se reenvía igual.
+- `AlertasWidget::alertasEcfSinEnviar()`: e-CF que nunca salió, amarillo a la hora y rojo al día (la DGII da 72 h).
+- Pago: `VentaService::resolverPago()` no acepta montos negativos, ni tarjeta + transferencia por más del total, ni recibido
+  de menos; recalcula el vuelto. No aplica a crédito ni a lo vendido sin internet.
+- Redondeo half-up (nunca truncar) en nota de débito, compras y devoluciones de compra; la cotización usa la misma
+  `ImpuestoStrategy` que la venta. Todo en `AuditoriaCalculosTest`.
 - `CodigoModificacion` en NC: 1 = anulación total, 3 = corrección de montos (parcial o manual).
 - `ecf_fecha_firma` (datetime, nullable) se extrae de la respuesta del PAC; si no viene y el
   e-CF quedó aceptado, se lee `FechaHoraFirma` del XML firmado. Se muestra en PDF y ticket.
 - Impresos (`App\Support\RepresentacionImpresa`, misma regla en PDF, ticket y térmica): el QR
   sale en cuanto el e-CF está FIRMADO (tiene código de seguridad), aceptado o no — el código
   sale de la firma, no de la DGII. Mientras no esté aceptado lleva la leyenda oficial de
-  contingencia (72 horas). Rechazado: sin QR y con aviso. Si el PAC no trae `dgii_url`, la URL se
-  arma con el formato ConsultaTimbre/ConsultaTimbreFC. El monto exento va en su propia línea.
+  contingencia (72 horas); sin firma, «pendiente de firma». Rechazado: sin QR y con aviso. Si el PAC no trae `dgii_url`, la URL se
+  arma con el formato ConsultaTimbre/ConsultaTimbreFC. Un e-CF lleva además el título exacto por tipo (`TITULOS`), fechas
+  dd-mm-aaaa, motivo de la nota en palabras, municipio y provincia (Datos de la empresa), «E» en lo exento, Subtotal
+  gravado/exento y Total ITBIS. `esperarFirma()` aguarda hasta `DGII_ESPERA_IMPRESION` (4 s) a que la cola firme.
+  `qrSrc()` da PNG con imagick y SVG sin él.
 - `EcfBuilder` recorta `NombreItem` a 80 caracteres y nunca declara en efectivo más que el total.
 - Comando de diagnóstico: `php artisan ecf:diagnostico {venta_id}` (solo lectura, no envía nada).
 

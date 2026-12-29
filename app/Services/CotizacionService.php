@@ -6,11 +6,16 @@ namespace App\Services;
 
 use App\Enums\EstadoCotizacion;
 use App\Enums\OrigenVenta;
+use App\Enums\TasaItbis;
+use App\Models\Cliente;
 use App\Models\Cotizacion;
+use App\Models\Descuento;
 use App\Models\DetalleCotizacion;
 use App\Models\Empresa;
 use App\Models\Producto;
 use App\Models\Venta;
+use App\Strategies\Impuesto\ConItbisIncluido;
+use App\Strategies\Impuesto\SinItbisIncluido;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -134,13 +139,13 @@ class CotizacionService
         $fecha = $datos['fecha'] ?? now()->toDateString();
 
         $clienteId = filled($datos['cliente_id'] ?? null) ? (int) $datos['cliente_id'] : null;
-        if ($clienteId !== null && ! \App\Models\Cliente::where('empresa_id', $empresa->id)->whereKey($clienteId)->exists()) {
+        if ($clienteId !== null && ! Cliente::where('empresa_id', $empresa->id)->whereKey($clienteId)->exists()) {
             throw new RuntimeException('El cliente seleccionado no pertenece a esta empresa.');
         }
 
         $descuento = null;
         if (filled($datos['descuento_id'] ?? null)) {
-            $descuento = \App\Models\Descuento::where('empresa_id', $empresa->id)
+            $descuento = Descuento::where('empresa_id', $empresa->id)
                 ->where('activo', true)
                 ->where('en_cotizaciones', true)
                 ->find((int) $datos['descuento_id']);
@@ -163,13 +168,16 @@ class CotizacionService
     }
 
     /**
-     * Líneas sin descuento propio; el descuento general se aplica sobre el subtotal y el ITBIS se
-     * calcula sobre la base ya descontada (como lo hace la caja al cobrar).
+     * Líneas sin descuento propio; el descuento general baja la base y el ITBIS sale de la base ya
+     * descontada, con la misma ImpuestoStrategy de la venta: una empresa sin ITBIS no lo cotiza y, si
+     * los precios ya lo traen, se desglosa en vez de sumarse encima.
      */
     private function guardarLineas(Cotizacion $cotizacion, array $lineas, Empresa $empresa): void
     {
-        $factor = bcsub('1', bcdiv((string) $cotizacion->descuento_porcentaje, '100', 6), 6);
+        $config = $empresa->config();
+        $estrategia = $config->precio_incluye_itbis ? new ConItbisIncluido : new SinItbisIncluido;
         $subtotalTotal = '0';
+        $netoTotal = '0';
         $itbisTotal = '0';
 
         foreach ($lineas as $linea) {
@@ -177,9 +185,11 @@ class CotizacionService
 
             $cantidad = (string) $linea['cantidad'];
             $precio = (string) $linea['precio_unitario'];
-            $subtotal = bcmul($cantidad, $precio, 2);
-            $base = bcmul($subtotal, $factor, 4);
-            $itbis = bcdiv(bcmul($base, (string) $producto->tasa_itbis->porcentaje(), 4), '100', 2);
+            $tasa = $config->aplica_itbis ? $producto->tasa_itbis : TasaItbis::CERO;
+            $descuentoLinea = bcadd(bcdiv(bcmul(bcmul($cantidad, $precio, 6), (string) $cotizacion->descuento_porcentaje, 6), '100', 6), '0.005', 2);
+            $subtotal = $estrategia->calcular($precio, $cantidad, '0.00', $tasa)->base;
+            $neto = $estrategia->calcular($precio, $cantidad, $descuentoLinea, $tasa);
+            $itbis = $neto->itbis;
 
             DetalleCotizacion::create([
                 'cotizacion_id' => $cotizacion->id,
@@ -192,16 +202,15 @@ class CotizacionService
             ]);
 
             $subtotalTotal = bcadd($subtotalTotal, $subtotal, 2);
+            $netoTotal = bcadd($netoTotal, $neto->base, 2);
             $itbisTotal = bcadd($itbisTotal, $itbis, 2);
         }
 
-        $descuento = bcdiv(bcmul($subtotalTotal, (string) $cotizacion->descuento_porcentaje, 4), '100', 2);
-
         $cotizacion->update([
             'subtotal' => $subtotalTotal,
-            'descuento' => $descuento,
+            'descuento' => bcsub($subtotalTotal, $netoTotal, 2),
             'itbis' => $itbisTotal,
-            'total' => bcadd(bcsub($subtotalTotal, $descuento, 2), $itbisTotal, 2),
+            'total' => bcadd($netoTotal, $itbisTotal, 2),
         ]);
     }
 
@@ -229,6 +238,8 @@ class CotizacionService
                 'cliente_id' => $cotizacion->cliente_id,
                 'user_id' => auth()->id(),
                 'lineas' => $lineas,
+                // Sin esto la venta salía más cara que lo cotizado.
+                'descuento_id' => $cotizacion->descuento_id,
                 'tipo_comprobante' => $opcionesVenta['tipo_comprobante'] ?? null,
                 'forma_pago' => $opcionesVenta['forma_pago'] ?? null,
                 'tipo_pago' => $opcionesVenta['tipo_pago'] ?? null,

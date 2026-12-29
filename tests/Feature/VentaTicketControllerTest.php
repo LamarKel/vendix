@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AnchoPapel;
 use App\Enums\EstadoFiscal;
 use App\Enums\EstadoVenta;
 use App\Enums\TasaItbis;
@@ -10,11 +11,16 @@ use App\Enums\TipoDocumentoCliente;
 use App\Enums\TipoProducto;
 use App\Models\Cliente;
 use App\Models\DetalleVenta;
+use App\Models\Empresa;
 use App\Models\Producto;
 use App\Models\User;
 use App\Models\Venta;
+use App\Services\Impresion\ImpresionService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use SimpleSoftwareIO\QrCode\Facades\QrCode;
 use Tests\TestCase;
 
 class VentaTicketControllerTest extends TestCase
@@ -205,8 +211,8 @@ class VentaTicketControllerTest extends TestCase
     /** El papel de la caja, el del navegador y el PDF dicen lo mismo. */
     public function test_la_factura_lleva_todos_los_datos_en_ticket_y_en_termica(): void
     {
-        \Illuminate\Support\Facades\Storage::fake('public');
-        \Illuminate\Support\Facades\Storage::disk('public')->put('logos/l.png', \Illuminate\Http\UploadedFile::fake()->image('l.png', 600, 300)->getContent());
+        Storage::fake('public');
+        Storage::disk('public')->put('logos/l.png', UploadedFile::fake()->image('l.png', 600, 300)->getContent());
         $this->empresaDefault->update(['telefono' => '809-555-0100', 'whatsapp' => '829-555-0101', 'direccion' => 'Calle 1', 'logo' => 'logos/l.png', 'nombre_comercial' => 'Sabor Express']);
         $venta = $this->crearVentaConDetalle(['numero' => 123, 'itbis_18' => '9.00', 'monto_gravado_18' => '50.00', 'forma_pago' => 'efectivo', 'monto_efectivo' => '100.00', 'vuelto' => '41.00']);
         $venta = $venta->fresh();
@@ -216,23 +222,23 @@ class VentaTicketControllerTest extends TestCase
         $this->actingAs($this->usuarioConPermiso())->get(route('ventas.ticket', $venta))->assertOk()
             ->assertSeeInOrder($debe)->assertSee('class="logo"', false);
 
-        $servicio = app(\App\Services\Impresion\ImpresionService::class);
-        $bytes = $servicio->bytesTicket($venta, \App\Enums\AnchoPapel::MM80);
+        $servicio = app(ImpresionService::class);
+        $bytes = $servicio->bytesTicket($venta, AnchoPapel::MM80);
         foreach ($debe as $texto) {
             $this->assertStringContainsString($texto, $bytes);
         }
         $this->assertStringContainsString("\x1dv0", $bytes, 'Lleva el logo (GS v 0).');
 
         // Un archivo dañado no impide imprimir.
-        \Illuminate\Support\Facades\Storage::disk('public')->put('logos/l.png', 'no es una imagen');
-        $bytes = $servicio->bytesTicket($venta->fresh(), \App\Enums\AnchoPapel::MM58);
+        Storage::disk('public')->put('logos/l.png', 'no es una imagen');
+        $bytes = $servicio->bytesTicket($venta->fresh(), AnchoPapel::MM58);
         $this->assertStringNotContainsString("\x1dv0", $bytes);
         $this->assertStringContainsString('Sabor Express', $bytes);
     }
 
     public function test_cada_empresa_numera_sus_facturas_desde_el_uno(): void
     {
-        $otra = \App\Models\Empresa::factory()->create();
+        $otra = Empresa::factory()->create();
         $nueva = fn (int $empresa) => Venta::create(['empresa_id' => $empresa, 'fecha' => now(), 'subtotal' => 1, 'total' => 1, 'estado' => EstadoVenta::EMITIDA, 'estado_fiscal' => EstadoFiscal::NO_APLICA]);
 
         $this->assertSame([1, 2, 1, 3], [$nueva($this->empresaDefault->id)->numero, $nueva($this->empresaDefault->id)->numero, $nueva($otra->id)->numero, $nueva($this->empresaDefault->id)->numero]);
@@ -289,7 +295,7 @@ class VentaTicketControllerTest extends TestCase
     /** Un e-CF firmado que la DGII aún no aceptó sale con QR y la leyenda de contingencia. */
     public function test_el_ticket_de_un_ecf_no_aceptado_lleva_qr_y_leyenda_de_contingencia(): void
     {
-        \SimpleSoftwareIO\QrCode\Facades\QrCode::shouldReceive('format->size->generate')
+        QrCode::shouldReceive('format->size->margin->generate')
             ->once()->with('https://dgii.test/timbre/1')->andReturn('png');
 
         $usuario = $this->usuarioConPermiso();

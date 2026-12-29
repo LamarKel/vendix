@@ -287,4 +287,46 @@ class ValidacionesFiscalesTest extends TestCase
 
         $this->assertEquals(10, (float) $producto->fresh()->stock);
     }
+
+    // ------------------------------------------------------------------ rechazados por la DGII
+
+    public function test_un_rechazado_por_la_dgii_se_emite_con_el_siguiente_e_ncf(): void
+    {
+        $venta = $this->vender([['producto_id' => $this->producto()->id, 'cantidad' => 1]]);
+        $ncfOriginal = $venta->ncf;
+        $venta->update(['estado_fiscal' => EstadoFiscal::RECHAZADO, 'pac_id' => 'track-1', 'codigo_seguridad' => 'Ab12Cd',
+            'ecf_respuesta' => ['error' => 'RNC comprador no válido']]);
+
+        $nueva = app(VentaService::class)->reemitirRechazada($venta);
+
+        $this->assertSame($venta->id, $nueva->id);
+        $this->assertNotSame($ncfOriginal, $nueva->ncf);
+        $this->assertSame(EstadoFiscal::PENDIENTE, $nueva->estado_fiscal);
+        $this->assertNull($nueva->pac_id);
+        $this->assertNull($nueva->codigo_seguridad);
+        $this->assertSame($ncfOriginal, $nueva->ncf_rechazados[0]['ncf']);
+        $this->assertSame('RNC comprador no válido', $nueva->ncf_rechazados[0]['motivo']);
+        $this->assertTrue(EnviarEcfJob::puedeEnviarse($nueva));
+        Queue::assertPushed(EnviarEcfJob::class, fn (EnviarEcfJob $job) => true);
+    }
+
+    public function test_solo_se_reemite_un_rechazo_de_la_dgii(): void
+    {
+        $venta = $this->vender([['producto_id' => $this->producto()->id, 'cantidad' => 1]]);
+
+        // Tampoco la que rechazó el propio sistema antes de enviarla: esa se corrige y sale con su número.
+        $venta->update(['estado_fiscal' => EstadoFiscal::RECHAZADO, 'pac_id' => null]);
+        $this->assertTrue(EnviarEcfJob::puedeEnviarse($venta));
+
+        $this->expectException(VentaInvalidaException::class);
+        app(VentaService::class)->reemitirRechazada($venta);
+    }
+
+    public function test_un_rechazo_de_la_dgii_no_se_reenvia_con_el_mismo_e_ncf(): void
+    {
+        $venta = $this->vender([['producto_id' => $this->producto()->id, 'cantidad' => 1]]);
+        $venta->update(['estado_fiscal' => EstadoFiscal::RECHAZADO, 'pac_id' => 'track-1']);
+
+        $this->assertFalse(EnviarEcfJob::puedeEnviarse($venta));
+    }
 }

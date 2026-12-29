@@ -12,10 +12,11 @@ use App\Models\Impresora;
 use App\Models\User;
 use App\Models\Venta;
 use App\Support\FacturaImpresa;
+use App\Support\RepresentacionImpresa;
 use Illuminate\Support\Str;
+use Mike42\Escpos\EscposImage;
 use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
 use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
-use Mike42\Escpos\EscposImage;
 use Mike42\Escpos\Printer;
 use Throwable;
 
@@ -54,6 +55,11 @@ class ImpresionService
      */
     public function imprimirTicket(Venta $venta, ?Impresora $impresora): array
     {
+        // El ticket del navegador espera en su propia página; los directos, aquí, para salir con su QR.
+        if ($impresora?->imprimeDirecto()) {
+            RepresentacionImpresa::esperarFirma($venta);
+        }
+
         if ($impresora !== null && $impresora->esDeRed()) {
             return $this->imprimirPorRed($venta, $impresora);
         }
@@ -164,7 +170,7 @@ class ImpresionService
         $printer->text(str_repeat('-', $columnas)."\n");
 
         foreach ($venta->detalles as $detalle) {
-            $linea($detalle->descripcion);
+            $linea(FacturaImpresa::articulo($venta, $detalle));
 
             $cantidad = rtrim(rtrim(number_format((float) $detalle->cantidad, 3, '.', ''), '0'), '.');
             $izquierda = "{$cantidad} x ".number_format((float) $detalle->precio_unitario, 2);
@@ -206,15 +212,15 @@ class ImpresionService
         }
 
         // Misma regla que el PDF y el ticket del navegador (App\Support\RepresentacionImpresa).
-        $leyenda = \App\Support\RepresentacionImpresa::leyenda($venta);
+        $leyenda = RepresentacionImpresa::leyenda($venta);
         if ($leyenda !== null) {
             $printer->text(str_repeat('-', $columnas)."\n");
             $printer->setJustification(Printer::JUSTIFY_CENTER);
-            $printer->text(\Illuminate\Support\Str::ascii($leyenda)."\n");
+            $linea($leyenda);
             $printer->setJustification(Printer::JUSTIFY_LEFT);
         }
 
-        $urlTimbre = \App\Support\RepresentacionImpresa::urlTimbre($venta);
+        $urlTimbre = RepresentacionImpresa::urlTimbre($venta);
         if ($urlTimbre !== null) {
             $printer->text(str_repeat('-', $columnas)."\n");
             $printer->setJustification(Printer::JUSTIFY_CENTER);
@@ -223,6 +229,10 @@ class ImpresionService
             $printer->setEmphasis(true);
             $printer->text("{$venta->codigo_seguridad}\n");
             $printer->setEmphasis(false);
+
+            if ($venta->ecf_fecha_firma !== null) {
+                $printer->text("Fecha de firma digital:\n{$venta->ecf_fecha_firma->format('d-m-Y H:i:s')}\n");
+            }
         }
 
         $printer->setJustification(Printer::JUSTIFY_CENTER);

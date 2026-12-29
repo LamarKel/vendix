@@ -17,4 +17,10 @@ return [
      */
     'forzar_real' => env('DGII_FORZAR_GATEWAY_REAL', false),
 
+    /*
+     * Segundos que un impreso espera a que el e-CF quede firmado (la cola lo envía aparte), para que
+     * la primera factura salga con su QR. 0 = no esperar.
+     */
+    'espera_impresion' => env('DGII_ESPERA_IMPRESION', 4),
+
 ];

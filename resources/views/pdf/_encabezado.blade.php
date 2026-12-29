@@ -10,6 +10,7 @@
             @endif
             @if ($empresa->rnc)<p class="emp-dato">RNC: {{ $empresa->rnc }}</p>@endif
             @if ($empresa->direccion)<p class="emp-dato">{{ $empresa->direccion }}</p>@endif
+            @if ($empresa->municipio || $empresa->provincia)<p class="emp-dato">{{ collect([$empresa->municipio, $empresa->provincia])->filter()->implode(', ') }}</p>@endif
             @if ($empresa->telefono || $empresa->whatsapp || $empresa->email)
                 <p class="emp-dato">{{ collect([$empresa->telefono ? 'Tel: '.$empresa->telefono : null, $empresa->whatsapp ? 'WhatsApp: '.$empresa->whatsapp : null, $empresa->email])->filter()->implode(' · ') }}</p>
             @endif

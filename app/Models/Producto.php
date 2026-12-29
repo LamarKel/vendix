@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\TasaItbis;
 use App\Enums\TipoProducto;
 use App\Enums\TipoVenta;
+use App\Models\Concerns\TieneAreaDeComanda;
 use App\Observers\ProductoObserver;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,6 +22,7 @@ class Producto extends Model
 {
     use HasFactory;
     use LogsActivity;
+    use TieneAreaDeComanda;
 
     protected $fillable = [
         'empresa_id', 'codigo', 'codigo_barra', 'nombre', 'descripcion', 'imagen', 'tipo', 'es_insumo', 'categoria_id',
@@ -96,6 +98,12 @@ class Producto extends Model
     public function partes(): HasMany
     {
         return $this->hasMany(ProductoComponente::class);
+    }
+
+    /** Manda el producto, después su categoría. -1 = no sale; 0 = sin área (cocina de siempre). */
+    public function destinoComanda(): int
+    {
+        return $this->destinoPropio() ?? $this->categoria?->destinoPropio() ?? 0;
     }
 
     public function combo(): HasMany

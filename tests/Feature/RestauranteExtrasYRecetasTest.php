@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Enums\AnchoPapel;
 use App\Enums\FormaPago;
+use App\Enums\FormaReembolso;
 use App\Enums\Modulo;
 use App\Enums\OrigenMovimiento;
 use App\Enums\PerfilEmpresa;
@@ -187,7 +188,7 @@ class RestauranteExtrasYRecetasTest extends TestCase
         $this->assertSame('1045.00', $c->fresh()->total);
 
         $this->servicio()->enviar($this->empresa, $c->id, $this->admin);
-        $cocina = DocumentoComanda::cocina($c->fresh(), 1);
+        $cocina = DocumentoComanda::cocinaPorArea($c->fresh(), 1)[0];
         $this->assertSame(['+ Carne extra', '+ Sin cebolla'], $cocina->lineas[0]['detalle']);
         $this->assertStringContainsString('+ Carne extra', app(ImpresionComandaService::class)->bytes($cocina, AnchoPapel::MM80));
         $this->assertSame(['+ Carne extra (110.00)', '+ Sin cebolla'], DocumentoComanda::cuenta($c->fresh())->lineas[0]['detalle']);
@@ -251,7 +252,7 @@ class RestauranteExtrasYRecetasTest extends TestCase
         $this->pedir($c, $this->combo());
         $venta = $this->cobrar($c);
 
-        $this->assertSame(['1 x Hamburguesa', '1 x Papas', '2 x Refresco'], DocumentoComanda::cocina($c->fresh(), 1)->lineas[0]['detalle']);
+        $this->assertSame(['1 x Hamburguesa', '1 x Papas', '2 x Refresco'], DocumentoComanda::cocinaPorArea($c->fresh(), 1)[0]->lineas[0]['detalle']);
         $this->assertSame('400.00', (string) $venta->total);
         $this->assertSame('3.000', $this->stock($this->refresco));
         $this->assertSame('19.000', $this->stock($this->pan));
@@ -349,7 +350,7 @@ class RestauranteExtrasYRecetasTest extends TestCase
         $venta = $this->cobrar($c);
         [$conExtra, $sola] = $venta->detalles->sortByDesc('precio_unitario')->values()->all();
         $devolver = fn ($detalle, $cantidad) => app(VentaService::class)->registrarDevolucion($venta, $this->empresa,
-            [['detalle_venta_id' => $detalle->id, 'cantidad' => $cantidad]], 'No le gustó', \App\Enums\FormaReembolso::MISMO_MEDIO, null, $this->admin);
+            [['detalle_venta_id' => $detalle->id, 'cantidad' => $cantidad]], 'No le gustó', FormaReembolso::MISMO_MEDIO, null, $this->admin);
 
         $antes = $this->stock($this->carne);
         $devolver($sola, 1);

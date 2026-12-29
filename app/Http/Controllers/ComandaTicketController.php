@@ -18,16 +18,22 @@ class ComandaTicketController extends Controller
         // Fuera del panel no corre el scoping por empresa: se verifica a mano.
         abort_unless($request->user()->perteneceAEmpresa($comanda->empresa_id), 403);
 
-        $documento = match ($tipo) {
-            DocumentoComanda::COCINA => DocumentoComanda::cocina($comanda, $request->integer('envio'), $request->boolean('copia')),
-            DocumentoComanda::ANULACION => DocumentoComanda::anulacion($comanda, $comanda->detalles()->whereNotNull('anulado_en')->findOrFail($request->integer('linea'))),
-            DocumentoComanda::CUENTA => DocumentoComanda::cuenta($comanda),
+        $documentos = match ($tipo) {
+            DocumentoComanda::COCINA => DocumentoComanda::cocinaPorArea($comanda, $request->integer('envio'), $request->boolean('copia')),
+            DocumentoComanda::ANULACION => DocumentoComanda::anulacionPorArea($comanda, $comanda->detalles()->whereNotNull('anulado_en')->findOrFail($request->integer('linea'))),
+            DocumentoComanda::CUENTA => [DocumentoComanda::cuenta($comanda)],
         };
 
-        abort_if($documento->lineas === [], 404);
+        // "0-3": solo lo de esas áreas; sin el dato, todas.
+        if ($request->filled('areas')) {
+            $documentos = array_intersect_key($documentos, array_flip(explode('-', (string) $request->query('areas'))));
+        }
+
+        $documentos = array_filter($documentos, fn (DocumentoComanda $d) => $d->lineas !== []);
+        abort_if($documentos === [], 404);
 
         return view('comandas.ticket', [
-            'documento' => $documento,
+            'documentos' => $documentos,
             'anchoPapel' => AnchoPapel::tryFrom((string) $request->query('ancho')) ?? AnchoPapel::MM80,
         ]);
     }

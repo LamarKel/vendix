@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Filament\Resources\ProductoResource;
 
 use App\Enums\UnidadIngrediente;
+use App\Filament\Resources\AreaComandaResource;
 use App\Models\Producto;
 use App\Models\ProductoComponente;
-use App\Models\ProductoPresentacion;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -25,6 +25,10 @@ final class RestauranteProducto
     public static function campos(): array
     {
         return [
+            Section::make('Comanda')
+                ->description('Un agua o una cerveza no tienen que salir en cocina. Las áreas y sus impresoras se crean en Restaurante, Dónde sale la comanda.')
+                ->components([AreaComandaResource::campoSalida('Donde diga su categoría')]),
+
             Section::make('Extras')
                 ->description('Lo que se pregunta al tocar este plato en Mesas. Los grupos se crean en Restaurante, Extras.')
                 ->components([

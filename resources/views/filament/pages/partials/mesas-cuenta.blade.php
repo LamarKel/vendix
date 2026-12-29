@@ -58,7 +58,7 @@
     <div class="ms-pie">
       <div class="ms-fila"><span class="ms-gris">Total</span><span class="ms-total ms-num">{{ $dinero($comanda->total) }}</span></div>
       @if ($toma && $nuevas->isNotEmpty())
-        <button type="button" class="ms-btn ms-btn-p" wire:click="enviar" wire:loading.attr="disabled" wire:target="enviar">Enviar a cocina</button>
+        <button type="button" class="ms-btn ms-btn-p" wire:click="enviar" wire:loading.attr="disabled" wire:target="enviar">Enviar comanda</button>
       @endif
       @if ($cajon)
         @php $cobra = $vivas->isNotEmpty() && $this->puede('comandas.cobrar'); @endphp

@@ -277,6 +277,10 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
   Rol Cajera (`RolesEmpresaService::PERMISOS_CAJERA`): `erp:sincronizar-permisos` lo crea si falta, sin pisarlo.
 - `cobrar()` exige caja abierta, envía lo pendiente, registra la venta (`OrigenVenta::RESTAURANTE`) y
   liga el delivery al motorista en la misma transacción. Efectivo, tarjeta y vuelto los valida el service.
+- Áreas de comanda (`areas_comanda`, Restaurante → Dónde sale la comanda): cada una con su impresora (vacía = la de cocina). Se elige
+  en la categoría y el producto la puede cambiar o decir «No sale en comanda» (`TieneAreaDeComanda`, `Producto::destinoComanda()`).
+  `DocumentoComanda::cocinaPorArea()` / `anulacionPorArea()` dan un papel por área y dividen los combos; `imprimirPorArea()` manda cada
+  uno a su impresora (los de navegador, juntos en una ventana). No confundir con `areas_restaurante` (Salón, Terraza).
 - Papeles: `App\Support\DocumentoComanda` (cocina, anulación, cuenta) es la única fuente para térmica
   (`ImpresionComandaService`) y navegador (`route('comandas.imprimir')`). Sin impresora con módulo
   Cocina, la comanda sale por la de Facturación.

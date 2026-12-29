@@ -13,6 +13,7 @@ use App\Enums\TasaItbis;
 use App\Enums\TipoComanda;
 use App\Enums\TipoProducto;
 use App\Enums\TipoVenta;
+use App\Models\AreaComanda;
 use App\Models\AreaRestaurante;
 use App\Models\ArqueoCaja;
 use App\Models\Caja;
@@ -74,6 +75,12 @@ class RestauranteDemoSeeder extends Seeder
 
         $menu = $this->sembrarMenu($empresa);
         $mesas = $this->sembrarMesas($empresa);
+
+        // Las bebidas salen aparte, en la barra (misma impresora: papel separado).
+        if (! AreaComanda::where('empresa_id', $empresa->id)->exists()) {
+            $barra = AreaComanda::create(['empresa_id' => $empresa->id, 'nombre' => 'Barra']);
+            Categoria::where('empresa_id', $empresa->id)->where('nombre', 'Bebidas')->update(['area_comanda_id' => $barra->id]);
+        }
 
         if (! Venta::where('empresa_id', $empresa->id)->exists() && ! Comanda::where('empresa_id', $empresa->id)->exists()) {
             $this->sembrarHistorial($empresa, $menu, $cajera);

@@ -67,6 +67,8 @@ class CategoriaResource extends Resource
                 ->placeholder('Sin porcentaje')
                 ->helperText('Sobre el costo: con costo RD$50 y 30 %, el precio sugerido es RD$65. Aplica a los productos de esta categoría que no tengan su propio porcentaje. Vacío = sin precio sugerido.'),
 
+            AreaComandaResource::campoSalida('En cocina'),
+
             Toggle::make('activo')
                 ->label('Activo')
                 ->default(true),

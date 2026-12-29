@@ -6,6 +6,9 @@ namespace App\Support;
 
 use App\Models\Comanda;
 use App\Models\ComandaDetalle;
+use App\Models\Producto;
+use App\Services\ComandaService;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 
 /**
@@ -34,35 +37,90 @@ final class DocumentoComanda
         public readonly ?string $pie,
         /** @var array<string, string> Del subtotal al total; vacío si no hay ITBIS que explicar. */
         public readonly array $resumen = [],
+        /** Área donde sale (0 = la cocina de siempre) y su nombre. */
+        public readonly int $areaId = 0,
+        public readonly ?string $area = null,
     ) {}
 
-    public static function cocina(Comanda $comanda, int $envio, bool $reimpresion = false): self
+    /**
+     * Un papel por área (Cocina, Barra...), cada uno solo con lo suyo. Vacío si nada de esto sale en comanda.
+     *
+     * @return array<int, self> por id de área; 0 = sin área
+     */
+    public static function cocinaPorArea(Comanda $comanda, int $envio, bool $reimpresion = false): array
     {
         $detalles = $comanda->detalles()->where('envio', $envio)->whereNull('anulado_en')->get();
-        $hora = $detalles->first()?->enviado_en ?? now();
+        $datos = self::datos($comanda, ($detalles->first()?->enviado_en ?? now())->format('d/m/Y h:i A'));
 
-        return new self(
+        return self::porArea($detalles, fn (Collection $suyos, int $id, ?string $area): self => new self(
             self::COCINA,
-            'COMANDA'.($reimpresion ? ' (COPIA)' : ($envio > 1 ? ' (ADICIONAL)' : '')),
-            $comanda->titulo(),
-            self::datos($comanda, $hora->format('d/m/Y h:i A')),
-            self::lineas($detalles, false),
-            null,
-            null,
-        );
+            'COMANDA'.($area ? ' '.mb_strtoupper($area) : '').($reimpresion ? ' (COPIA)' : ($envio > 1 ? ' (ADICIONAL)' : '')),
+            $comanda->titulo(), $datos, self::lineas($suyos, false), null, null, areaId: $id, area: $area,
+        ));
     }
 
-    public static function anulacion(Comanda $comanda, ComandaDetalle $detalle): self
+    /** El aviso va a donde salió el plato. @return array<int, self> */
+    public static function anulacionPorArea(Comanda $comanda, ComandaDetalle $detalle): array
     {
-        return new self(
-            self::ANULACION,
-            '*** ANULADO: NO PREPARAR ***',
-            $comanda->titulo(),
-            [...self::datos($comanda, ($detalle->anulado_en ?? now())->format('d/m/Y h:i A')), 'Motivo: '.$detalle->motivo_anulacion],
-            self::lineas(collect([$detalle]), false),
-            null,
-            null,
-        );
+        $datos = [...self::datos($comanda, ($detalle->anulado_en ?? now())->format('d/m/Y h:i A')), 'Motivo: '.$detalle->motivo_anulacion];
+
+        return self::porArea(collect([$detalle]), fn (Collection $suyos, int $id, ?string $area): self => new self(
+            self::ANULACION, '*** ANULADO: NO PREPARAR ***', $comanda->titulo(), $datos, self::lineas($suyos, false), null, null, areaId: $id, area: $area,
+        ));
+    }
+
+    /**
+     * Reparte las líneas. Un combo se divide: la hamburguesa a cocina y su refresco a la barra; lo que
+     * trae y no tiene área va donde diga el combo. Nota y extras salen en todas sus partes.
+     *
+     * @param  Collection<int, ComandaDetalle>  $detalles
+     * @param  callable(Collection<int, ComandaDetalle>, int, ?string): self  $documento
+     * @return array<int, self>
+     */
+    private static function porArea(Collection $detalles, callable $documento): array
+    {
+        $detalles = EloquentCollection::make($detalles)->loadMissing([
+            'producto.areaComanda', 'producto.categoria.areaComanda', 'producto.combo.componentePresentacion',
+            'producto.combo.componente.areaComanda', 'producto.combo.componente.categoria.areaComanda',
+        ]);
+        $reparto = $nombres = [];
+        $nombrar = function (?Producto $p) use (&$nombres): int {
+            $destino = $p?->destinoComanda() ?? 0;
+            if ($destino > 0) {
+                $nombres[$destino] = ($p->destinoPropio() !== null ? $p : $p->categoria)->areaComanda->nombre;
+            }
+
+            return $destino;
+        };
+
+        foreach ($detalles as $d) {
+            $base = $nombrar($d->producto);
+
+            if (! $d->incluye) {
+                $reparto[$base][] = $d;
+
+                continue;
+            }
+
+            $destinos = [];
+            foreach ($d->producto?->combo ?? [] as $parte) {
+                $destinos[$parte->texto()] = $nombrar($parte->componente) ?: $base;
+            }
+
+            $partes = [];
+            foreach ($d->incluye as $texto) {
+                $partes[$destinos[$texto] ?? $base][] = $texto;
+            }
+
+            foreach ($partes as $destino => $textos) {
+                $reparto[$destino][] = (clone $d)->setAttribute('incluye', $textos);
+            }
+        }
+
+        unset($reparto[-1]);
+        ksort($reparto);
+
+        return collect($reparto)->map(fn (array $suyos, int $id) => $documento(collect($suyos), $id, $nombres[$id] ?? null))->all();
     }
 
     public static function cuenta(Comanda $comanda): self
@@ -84,7 +142,7 @@ final class DocumentoComanda
     /** @return array<string, string> */
     private static function resumen(Comanda $comanda): array
     {
-        $t = app(\App\Services\ComandaService::class)->totales($comanda);
+        $t = app(ComandaService::class)->totales($comanda);
 
         return (float) $t['total_itbis'] <= 0 ? [] : [
             'Monto bruto' => number_format((float) $t['subtotal'], 2),

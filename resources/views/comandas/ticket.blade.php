@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>{{ $documento->titulo }}</title>
+    <title>{{ reset($documentos)->titulo }}</title>
     @include('impresoras._estilos-ticket', ['anchoPapel' => $anchoPapel])
     <style>
         .titulo { font-size: 20px; font-weight: bold; }
@@ -12,7 +12,8 @@
 </head>
 <body onload="window.print()">
 <script>window.onafterprint = function() { window.close(); };</script>
-    <div class="hoja">
+    @foreach ($documentos as $documento)
+    <div class="hoja" @if (! $loop->last) style="break-after: page" @endif>
         <p class="centro negrita">{{ $documento->encabezado }}</p>
         <p class="centro titulo">{{ $documento->titulo }}</p>
         @foreach ($documento->datos as $dato)
@@ -38,5 +39,6 @@
         @endif
         @if ($documento->pie)<p class="centro">{{ $documento->pie }}</p>@endif
     </div>
+    @endforeach
 </body>
 </html>

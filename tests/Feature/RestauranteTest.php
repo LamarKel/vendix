@@ -159,8 +159,8 @@ class RestauranteTest extends TestCase
         $this->servicio->agregar($this->empresa, $comanda->id, $this->mesero, $papas->id);
         $this->assertSame(2, $this->servicio->enviar($this->empresa, $comanda->id, $this->mesero));
 
-        $primero = DocumentoComanda::cocina($comanda->fresh(), 1);
-        $segundo = DocumentoComanda::cocina($comanda->fresh(), 2);
+        $primero = DocumentoComanda::cocinaPorArea($comanda->fresh(), 1)[0];
+        $segundo = DocumentoComanda::cocinaPorArea($comanda->fresh(), 2)[0];
         $this->assertSame([['cantidad' => '1', 'descripcion' => 'Hamburguesa', 'detalle' => [], 'nota' => 'sin cebolla', 'importe' => null]], $primero->lineas);
         $this->assertSame(['Papas'], array_column($segundo->lineas, 'descripcion'));
 
@@ -301,7 +301,7 @@ class RestauranteTest extends TestCase
         $this->assertSame($comanda->id, $dos->fresh()->cuenta()->id);
         $this->servicio->enviar($this->empresa, $comanda->id, $this->mesero);
         $this->assertSame(['Monto bruto' => '100.00', 'ITBIS' => '18.00'], DocumentoComanda::cuenta($comanda->fresh())->resumen);
-        $this->assertSame('Mesa 1 + 2 + 3', DocumentoComanda::cocina($comanda->fresh(), 1)->titulo);
+        $this->assertSame('Mesa 1 + 2 + 3', DocumentoComanda::cocinaPorArea($comanda->fresh(), 1)[0]->titulo);
 
         foreach ([fn () => $this->servicio->abrirMesa($this->empresa, $dos->id, $this->mesero), fn () => $this->servicio->mover($this->empresa, $comanda->id, $this->mesero, $tres->id)] as $malo) {
             try {
@@ -339,7 +339,7 @@ class RestauranteTest extends TestCase
         $this->servicio->unir($this->empresa, $uno->id, $this->mesero, [$dos->id]);
         $uno = $uno->fresh();
         $this->assertSame(['Mesa 1 + 2 + 3', '177.00', 5, 2], [$uno->titulo(), $uno->total, $uno->comensales, $uno->ultimo_envio]);
-        $this->assertSame(['Papas'], array_column(DocumentoComanda::cocina($uno, 2)->lineas, 'descripcion'), 'Cada envío conserva lo suyo.');
+        $this->assertSame(['Papas'], array_column(DocumentoComanda::cocinaPorArea($uno, 2)[0]->lineas, 'descripcion'), 'Cada envío conserva lo suyo.');
         $this->assertSame([EstadoComanda::CANCELADA, "Unida a {$uno->etiquetaNumero()}"], [$otra->fresh()->estado, $otra->fresh()->motivo_cancelacion]);
 
         $this->abrirCaja();

@@ -28,8 +28,9 @@ final class TablasRespaldo
             'empresa_modulos' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
             'sucursales' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
             'localidades' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
-            'categorias' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
-            'productos' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
+            // Las áreas de comanda no viajan: el restaurante todavía no trabaja sin internet.
+            'categorias' => ['modo' => 'incremental', 'filtro' => $porEmpresa, 'excluir' => ['area_comanda_id']],
+            'productos' => ['modo' => 'incremental', 'filtro' => $porEmpresa, 'excluir' => ['area_comanda_id']],
             'producto_presentaciones' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
             'stock_localidades' => ['modo' => 'incremental', 'filtro' => $porEmpresa],
             'lista_precios' => ['modo' => 'incremental', 'filtro' => $porEmpresa],

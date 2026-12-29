@@ -549,7 +549,7 @@ class Mesas extends Page
             ->label('Anular')
             ->link()->color('danger')
             ->modalHeading('Anular producto enviado')
-            ->modalDescription('Queda registrado quién lo anuló y por qué. Sale un aviso en cocina.')
+            ->modalDescription('Queda registrado quién lo anuló y por qué. Sale un aviso donde se prepara.')
             ->modalWidth(Width::Medium)
             ->modalSubmitActionLabel('Anular')
             ->schema([
@@ -561,8 +561,7 @@ class Mesas extends Page
 
                 if ($detalle->envio > 0) {
                     $comanda = $this->comanda();
-                    $this->mandarAImprimir($comanda, DocumentoComanda::anulacion($comanda, $detalle),
-                        route('comandas.imprimir', [$comanda, 'anulacion', 'linea' => $detalle->id]), 'Producto anulado');
+                    $this->imprimirAreas($comanda, DocumentoComanda::anulacionPorArea($comanda, $detalle), ['anulacion', 'linea' => $detalle->id], 'Producto anulado', 'Producto anulado');
                 }
             });
     }
@@ -812,8 +811,29 @@ class Mesas extends Page
 
     private function imprimirCocina(Comanda $comanda, int $envio, bool $copia = false): void
     {
-        $this->mandarAImprimir($comanda, DocumentoComanda::cocina($comanda, $envio, $copia),
-            route('comandas.imprimir', [$comanda, 'cocina', 'envio' => $envio, 'copia' => $copia ? 1 : 0]), 'Comanda enviada a cocina');
+        $this->imprimirAreas($comanda, DocumentoComanda::cocinaPorArea($comanda, $envio, $copia), ['cocina', 'envio' => $envio, 'copia' => $copia ? 1 : 0],
+            'Comanda enviada', 'Pedido anotado. Esto no sale en comanda: entrégalo tú.');
+    }
+
+    /**
+     * @param  array<int, DocumentoComanda>  $documentos  un papel por área
+     * @param  array<int|string, mixed>  $ruta
+     */
+    private function imprimirAreas(Comanda $comanda, array $documentos, array $ruta, string $titulo, string $sinPapel): void
+    {
+        if ($documentos === []) {
+            Notification::make()->title($sinPapel)->success()->send();
+
+            return;
+        }
+
+        $resultados = app(ImpresionComandaService::class)->imprimirPorArea($comanda, $this->empresa(), auth()->user(), $documentos,
+            fn (string $areas): string => route('comandas.imprimir', [$comanda, ...$ruta, 'areas' => $areas]));
+
+        foreach ($resultados as $r) {
+            $nombres = count($documentos) === 1 && $r['areas'] === [null] ? [] : array_map(fn (?string $a) => $a ?? 'Cocina', $r['areas']);
+            $this->despachar($r, $titulo.($nombres === [] ? '' : ': '.implode(', ', $nombres)));
+        }
     }
 
     private function mandarAImprimir(Comanda $comanda, DocumentoComanda $documento, string $url, string $titulo): void

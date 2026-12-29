@@ -6,6 +6,7 @@ namespace App\Services\Impresion;
 
 use App\Enums\AnchoPapel;
 use App\Enums\ModuloImpresion;
+use App\Models\AreaComanda;
 use App\Models\Comanda;
 use App\Models\Empresa;
 use App\Models\Impresora;
@@ -21,14 +22,24 @@ use Throwable;
  * Papeles del restaurante, con los mismos tres modos que el ticket de venta (red, agente, navegador).
  *
  * Con una sola impresora en el negocio no hay que configurar nada: sin impresora de Cocina, la
- * comanda sale por la de Facturación. El día que compren otra, se registra con el módulo Cocina.
+ * comanda sale por la de Facturación. El día que compren otra, se registra con el módulo Cocina o se
+ * le pone a un área de comanda (AreaComanda: Barra, Postres...).
  */
 class ImpresionComandaService
 {
     public function __construct(private readonly ImpresionService $impresion) {}
 
-    public function impresora(Empresa $empresa, ?User $usuario, string $tipo): ?Impresora
+    public function impresora(Empresa $empresa, ?User $usuario, string $tipo, int $areaId = 0): ?Impresora
     {
+        $delArea = $areaId === 0 ? null : Impresora::query()
+            ->where('empresa_id', $empresa->id)->activas()
+            ->whereIn('id', AreaComanda::query()->where('empresa_id', $empresa->id)->whereKey($areaId)->select('impresora_id'))
+            ->first();
+
+        if ($delArea !== null) {
+            return $delArea;
+        }
+
         $cocina = $tipo === DocumentoComanda::CUENTA ? null : Impresora::query()
             ->where('empresa_id', $empresa->id)
             ->activas()
@@ -37,6 +48,37 @@ class ImpresionComandaService
             ->first();
 
         return $cocina ?? $this->impresion->resolverImpresora(ModuloImpresion::FACTURACION, $usuario);
+    }
+
+    /**
+     * Cada papel a la impresora de su área. Los que salen por el navegador van juntos en una sola
+     * ventana (una hoja por área): el navegador bloquea la segunda ventana que se abre sola.
+     *
+     * @param  array<int, DocumentoComanda>  $documentos
+     * @param  callable(string): string  $url  recibe las áreas ("0-3")
+     * @return array<int, array{modo: string, exito: bool, error: ?string, url: string, agente?: array<string, string>, areas: array<int, ?string>}>
+     */
+    public function imprimirPorArea(Comanda $comanda, Empresa $empresa, ?User $usuario, array $documentos, callable $url): array
+    {
+        $resultados = $navegador = [];
+
+        foreach ($documentos as $id => $documento) {
+            $impresora = $this->impresora($empresa, $usuario, $documento->tipo, $id);
+
+            if ($impresora?->imprimeDirecto()) {
+                $resultados[] = [...$this->imprimir($comanda, $documento, $impresora, $url((string) $id)), 'areas' => [$documento->area]];
+            } else {
+                $navegador[$id] = [$documento, $impresora];
+            }
+        }
+
+        if ($navegador !== []) {
+            [$primero, $impresora] = reset($navegador);
+            $resultados[] = [...$this->imprimir($comanda, $primero, $impresora, $url(implode('-', array_keys($navegador)))),
+                'areas' => array_values(array_map(fn (array $n) => $n[0]->area, $navegador))];
+        }
+
+        return $resultados;
     }
 
     /**

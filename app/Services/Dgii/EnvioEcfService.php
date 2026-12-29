@@ -132,6 +132,12 @@ class EnvioEcfService
     /** @return array<string, mixed> */
     private function atributosParaGuardar(Venta $venta, RespuestaEcf $respuesta): array
     {
+        // El proveedor ya lo tiene y solo falló la consulta: no se toca nada. Volverlo PENDIENTE lo mandaría otra vez
+        // (e-NCF duplicado) y una factura aceptada dejaría de verse aceptada por un corte de internet.
+        if (! $respuesta->exito && $venta->pac_id !== null && $venta->estado_fiscal !== EstadoFiscal::PENDIENTE) {
+            return ['estado_fiscal' => $venta->estado_fiscal];
+        }
+
         if (! $respuesta->exito) {
             // Error de red/PAC no disponible: la venta queda PENDIENTE (invariante ya cumplida)
             // para que EnviarEcfJob reintente; solo se guarda el motivo del último intento.
@@ -193,7 +199,9 @@ class EnvioEcfService
             'Aceptado' => EstadoFiscal::ACEPTADO,
             'Aceptado Condicional' => EstadoFiscal::ACEPTADO_CONDICIONAL,
             'Rechazado' => EstadoFiscal::RECHAZADO,
-            'En Proceso', 'EN_PROCESO' => EstadoFiscal::EN_PROCESO,
+            // Todos los «en cola» del proveedor: ya lo recibió, se consulta; reenviarlo duplicaría el e-NCF.
+            'En Proceso', 'EN_PROCESO', 'EN_COLA', 'ENVIANDO_A_DGII', 'REINTENTO_EN_COLA',
+            'PENDIENTE_ENVIO_AL_SERVICIO_DGII' => EstadoFiscal::EN_PROCESO,
             // Consumo (32) por debajo de Venta::UMBRAL_CONSUMO: el PAC lo convirtió a RFCE — es
             // una aceptación final, no un error ni algo que reintentar.
             'RFCE' => EstadoFiscal::RFCE,

@@ -466,6 +466,9 @@ Flujo: `VentaService` → `VentaObserver` → `EnviarEcfJob` (cola `ecf`) →
   de menos; recalcula el vuelto. No aplica a crédito ni a lo vendido sin internet.
 - Redondeo half-up (nunca truncar) en nota de débito, compras y devoluciones de compra; la cotización usa la misma
   `ImpuestoStrategy` que la venta. Todo en `AuditoriaCalculosTest`.
+- Proveedor: IMECF (`https://ecf.imendozasoftware.com/docs`), API V1 con cuerpo en formato DGII. Base URL
+  `https://ecf.imendozasoftware.com/api/v1`, `X-API-Key` por empresa. Sus estados en cola (`EN_COLA`...) = EN_PROCESO: se consultan,
+  nunca se reenvían. Si un envío falla se busca por e-NCF (`/ecf/by-encf`) antes de darlo por no enviado. Consultar RNC es de su plan Pro.
 - `CodigoModificacion` en NC: 1 = anulación total, 3 = corrección de montos (parcial o manual).
 - `ecf_fecha_firma` (datetime, nullable) se extrae de la respuesta del PAC; si no viene y el
   e-CF quedó aceptado, se lee `FechaHoraFirma` del XML firmado. Se muestra en PDF y ticket.

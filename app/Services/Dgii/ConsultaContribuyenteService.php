@@ -47,7 +47,7 @@ class ConsultaContribuyenteService
         }
 
         return [
-            'documento' => $datos[$clave] ?? $documento,
+            'documento' => $datos[$clave] ?? $datos['cedulaRnc'] ?? $documento,
             'nombre' => $datos['nombre'],
             'tipo' => $tipo,
         ];

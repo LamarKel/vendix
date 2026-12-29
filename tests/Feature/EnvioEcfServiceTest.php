@@ -6,6 +6,7 @@ use App\Enums\EstadoFiscal;
 use App\Enums\TasaItbis;
 use App\Enums\TipoComprobante;
 use App\Enums\TipoProducto;
+use App\Jobs\EnviarEcfJob;
 use App\Models\Cliente;
 use App\Models\Producto;
 use App\Models\SecuenciaNcf;
@@ -16,6 +17,7 @@ use App\Services\Dgii\RespuestaEcf;
 use App\Services\VentaService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class EnvioEcfServiceTest extends TestCase
@@ -304,5 +306,33 @@ class EnvioEcfServiceTest extends TestCase
         $this->assertFalse($respuesta->exito);
         $this->assertSame(EstadoFiscal::RECHAZADO, $venta->refresh()->estado_fiscal);
         $this->assertStringContainsString('API Key del PAC', $respuesta->errorMessage);
+    }
+
+    #[TestWith(['EN_COLA'])]
+    #[TestWith(['ENVIANDO_A_DGII'])]
+    #[TestWith(['REINTENTO_EN_COLA'])]
+    #[TestWith(['PENDIENTE_ENVIO_AL_SERVICIO_DGII'])]
+    public function test_en_cola_del_proveedor_se_consulta_y_no_se_reenvia(string $estado): void
+    {
+        $venta = $this->crearVenta();
+        $this->conGateway(new RespuestaEcf(exito: true, pacId: '77', estado: $estado));
+
+        app(EnvioEcfService::class)->enviar($venta);
+
+        $this->assertSame(EstadoFiscal::EN_PROCESO, $venta->refresh()->estado_fiscal);
+        $this->assertFalse(EnviarEcfJob::puedeEnviarse($venta));
+    }
+
+    /** Refrescar sin internet volvía PENDIENTE una factura aceptada y se mandaba otra vez. */
+    public function test_un_fallo_al_consultar_no_cambia_el_estado(): void
+    {
+        $venta = $this->crearVenta();
+        $venta->update(['estado_fiscal' => EstadoFiscal::ACEPTADO, 'pac_id' => '77', 'ecf_respuesta' => ['estado' => 'Aceptado']]);
+        $this->conGateway(new RespuestaEcf(exito: false, errorMessage: 'No se pudo conectar con el PAC.'));
+
+        app(EnvioEcfService::class)->refrescarEstado($venta);
+
+        $this->assertSame(EstadoFiscal::ACEPTADO, $venta->refresh()->estado_fiscal);
+        $this->assertSame(['estado' => 'Aceptado'], $venta->ecf_respuesta);
     }
 }

@@ -206,7 +206,8 @@ class ManageEmpresa extends Page
 
                             TextInput::make('dgii_base_url')
                                 ->label('Base URL del PAC')
-                                ->helperText('Avanzado: solo cámbiala si el PAC te asignó una URL distinta.')
+                                ->placeholder('https://ecf.imendozasoftware.com/api/v1')
+                                ->helperText('La dirección de la API del proveedor, terminada en /api/v1.')
                                 ->url()
                                 ->requiredWith('dgii_api_key')
                                 ->maxLength(255),

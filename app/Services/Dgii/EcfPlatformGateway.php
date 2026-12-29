@@ -35,7 +35,36 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
 
     public function enviar(array $ecf): RespuestaEcf
     {
-        return $this->peticion(fn (PendingRequest $cliente) => $cliente->post('/ecf/send', $ecf));
+        $respuesta = $this->peticion(fn (PendingRequest $cliente) => $cliente->post('/ecf/send', $ecf));
+
+        return $respuesta->exito ? $respuesta : ($this->yaRecibido((string) data_get($ecf, 'ECF.Encabezado.IdDoc.eNCF')) ?? $respuesta);
+    }
+
+    /**
+     * El envío falló, pero el proveedor puede tener ya ese e-NCF (se cortó el internet esperando la respuesta, o es un
+     * reintento). Se busca por e-NCF para no mandarlo dos veces; si lo tiene y no pudo entregarlo a la DGII, se le pide
+     * que lo reprocese con el mismo número. Null = no lo tiene: vale el error original.
+     */
+    private function yaRecibido(string $encf): ?RespuestaEcf
+    {
+        if ($encf === '') {
+            return null;
+        }
+
+        $previo = $this->peticion(fn (PendingRequest $cliente) => $cliente->get("/ecf/by-encf/{$encf}"));
+
+        // Mismo e-NCF pero de las pruebas (TesteCF) no cuenta como enviado en producción.
+        if (! $previo->exito || $previo->pacId === null || $previo->encf !== $encf || $previo->ambiente !== $this->configuracion->dgii_ambiente) {
+            return null;
+        }
+
+        if (! str_starts_with((string) $previo->estado, 'ERROR_AL_ENVIAR')) {
+            return $previo;
+        }
+
+        $reproceso = $this->peticion(fn (PendingRequest $cliente) => $cliente->post("/ecf/{$previo->pacId}/reprocesar"));
+
+        return $reproceso->exito && $reproceso->pacId !== null ? $reproceso : $previo;
     }
 
     public function consultarEstado(string $pacId): RespuestaEcf
@@ -68,7 +97,7 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
     public function buscarContribuyente(string $valor): ?array
     {
         try {
-            $response = $this->cliente()->get('/dgii/rnc', ['valor' => $valor]);
+            $response = $this->cliente()->get('/dgii/rnc', ['value' => $valor]);
         } catch (Throwable $e) {
             $this->registrarFallo('buscarContribuyente', $e);
 
@@ -134,6 +163,7 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
         return Http::withHeaders(['X-API-Key' => $this->configuracion->dgii_api_key])
             ->baseUrl((string) $this->configuracion->dgii_base_url)
             ->acceptJson()
+            ->connectTimeout(5)
             ->timeout(30);
     }
 
@@ -143,7 +173,7 @@ final class EcfPlatformGateway implements DgiiGatewayInterface
 
         return new RespuestaEcf(
             exito: $response->successful(),
-            pacId: $json['pacId'] ?? null,
+            pacId: ($id = $json['pacId'] ?? $json['id'] ?? null) === null ? null : (string) $id,
             encf: $json['encf'] ?? null,
             estado: $json['estado'] ?? null,
             trackId: $json['trackId'] ?? null,

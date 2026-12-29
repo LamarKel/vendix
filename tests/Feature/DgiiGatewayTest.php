@@ -112,4 +112,60 @@ class DgiiGatewayTest extends TestCase
 
         $this->assertInstanceOf(FakeGateway::class, $factory->make($empresa));
     }
+
+    private function ecf(): array
+    {
+        return ['ECF' => ['Encabezado' => ['IdDoc' => ['eNCF' => 'E320000000001']]]];
+    }
+
+    /** Se cortó la respuesta pero el proveedor sí lo recibió: se toma el suyo, no se da por no enviado. */
+    public function test_si_el_envio_falla_busca_si_el_proveedor_ya_tiene_el_e_ncf(): void
+    {
+        $empresa = $this->empresa(['dgii_ambiente' => AmbienteEcf::TESTECF]);
+        Http::fake([
+            '*/ecf/send' => Http::response(['error' => 'ya existe'], 409),
+            '*/ecf/by-encf/E320000000001' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'estado' => 'EN_COLA', 'codigoSeguridad' => 'Ab12Cd']),
+        ]);
+
+        $respuesta = (new EcfPlatformGateway($empresa))->enviar($this->ecf());
+
+        $this->assertTrue($respuesta->exito);
+        $this->assertSame('77', $respuesta->pacId);
+        $this->assertSame('Ab12Cd', $respuesta->codigoSeguridad);
+    }
+
+    public function test_lo_que_el_proveedor_no_pudo_entregar_se_reprocesa_con_el_mismo_numero(): void
+    {
+        $empresa = $this->empresa(['dgii_ambiente' => AmbienteEcf::TESTECF]);
+        Http::fake([
+            '*/ecf/send' => Http::response(['error' => 'ya existe'], 409),
+            '*/ecf/by-encf/*' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'estado' => 'ERROR_AL_ENVIAR_A_DGII']),
+            '*/ecf/77/reprocesar' => Http::response(['id' => 77, 'encf' => 'E320000000001', 'estado' => 'EN_COLA']),
+        ]);
+
+        $this->assertSame('EN_COLA', (new EcfPlatformGateway($empresa))->enviar($this->ecf())->estado);
+    }
+
+    public function test_si_no_lo_tiene_o_es_de_pruebas_vale_el_error_original(): void
+    {
+        $empresa = $this->empresa(['dgii_ambiente' => AmbienteEcf::ECF]);
+        Http::fake([
+            '*/ecf/send' => Http::response(['error' => 'sin secuencia'], 400),
+            '*/ecf/by-encf/*' => Http::response(['id' => 5, 'encf' => 'E320000000001', 'estado' => 'Aceptado', 'ambiente' => 'TesteCF']),
+        ]);
+
+        $respuesta = (new EcfPlatformGateway($empresa))->enviar($this->ecf());
+
+        $this->assertFalse($respuesta->exito);
+        $this->assertSame('sin secuencia', $respuesta->errorMessage);
+    }
+
+    public function test_consulta_de_rnc_usa_el_parametro_del_proveedor(): void
+    {
+        Http::fake(['*' => Http::response(['success' => true, 'nombre' => 'ACME SRL', 'cedulaRnc' => '101672919'])]);
+
+        (new EcfPlatformGateway($this->empresa()))->buscarContribuyente('101672919');
+
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/dgii/rnc?value=101672919'));
+    }
 }

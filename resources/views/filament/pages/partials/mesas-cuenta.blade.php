@@ -81,20 +81,20 @@
           @if ($toma)<button type="button" class="ms-btn" wire:click="verMenu">Agregar artículos</button>@endif
           @if ($cobra && $this->puedeCobrar())<button type="button" class="ms-btn ms-btn-p" wire:click="abrirCobro">Cobrar</button>@elseif ($cobra)<button type="button" class="ms-btn ms-btn-p" wire:click="verCaja">Abrir caja</button>@endif
         </div>
-        @if ($toma)
+        @php $divide = $this->puede('comandas.dividir'); @endphp
+        @if ($toma || $divide)
           <div class="ms-enlaces">
-            @if ($partes)
-              <button type="button" class="ms-enlace" wire:click="quitarDivision">Quitar división</button>
-            @elseif ($vivas->isNotEmpty() && $nuevas->isEmpty())
-              <button type="button" class="ms-enlace" wire:click="imprimirCuenta">Imprimir cuenta</button>
-              @if ($comanda->tipo !== \App\Enums\TipoComanda::DELIVERY)<button type="button" class="ms-enlace" wire:click="abrirDivision">Dividir cuenta</button>@endif
-            @endif
+            @if ($toma && ! $partes && $vivas->isNotEmpty() && $nuevas->isEmpty())<button type="button" class="ms-enlace" wire:click="imprimirCuenta">Imprimir cuenta</button>@endif
+            @if ($divide && $partes)<button type="button" class="ms-enlace" wire:click="quitarDivision">Quitar división</button>
+            @elseif ($divide && $vivas->isNotEmpty() && $nuevas->isEmpty() && $comanda->tipo !== \App\Enums\TipoComanda::DELIVERY)<button type="button" class="ms-enlace" wire:click="abrirDivision">Dividir cuenta</button>@endif
+            @if ($toma)
             @if ($comanda->ultimo_envio > 0)<button type="button" class="ms-enlace" wire:click="reimprimir">Reimprimir comanda</button>@endif
             @if ($comanda->tipo === \App\Enums\TipoComanda::MESA)<button type="button" class="ms-enlace" wire:click="mountAction('unir')">Unir mesa</button>@endif
             @if ($comanda->mesasUnidas->isNotEmpty())<button type="button" class="ms-enlace" wire:click="mountAction('separar')">Separar mesa</button>@endif
             @if ($comanda->tipo === \App\Enums\TipoComanda::MESA)<button type="button" class="ms-enlace" wire:click="mountAction('mover')">Mover de mesa</button>@endif
             @if ($enviadas->whereNull('anulado_en')->isNotEmpty() && $this->puede('comandas.anular'))<button type="button" class="ms-enlace" x-on:click="anulando = ! anulando" x-text="anulando ? 'Terminar de anular' : 'Anular artículo'">Anular artículo</button>@endif
             @if ($comanda->ultimo_envio === 0 || $this->puede('comandas.anular'))<button type="button" class="ms-enlace" wire:click="mountAction('cancelar')">Cancelar cuenta</button>@endif
+            @endif
           </div>
         @endif
       @endif

@@ -22,7 +22,7 @@ use Spatie\Permission\PermissionRegistrar;
 class RolesEmpresaService
 {
     /** Cajera de restaurante: solo Mesas, donde también abre, cuadra y cierra su caja. */
-    public const PERMISOS_CAJERA = ['comandas.tomar', 'comandas.cobrar', 'ventas.imprimir', 'caja.movimientos'];
+    public const PERMISOS_CAJERA = ['comandas.tomar', 'comandas.cobrar', 'comandas.dividir', 'ventas.imprimir', 'caja.movimientos'];
 
     public function sembrarRolesBase(Empresa $empresa): void
     {
@@ -130,14 +130,14 @@ class RolesEmpresaService
             ]);
 
             if ($empresa->perfil === PerfilEmpresa::RESTAURANTE) {
-                $vendedor->givePermissionTo(['comandas.tomar', 'comandas.cobrar']);
+                $vendedor->givePermissionTo(['comandas.tomar', 'comandas.cobrar', 'comandas.dividir']);
 
                 // El mesero toma y envía; cobrar es de la caja y anular lo enviado, del supervisor.
                 $this->rolSeguro([
                     'empresa_id' => $empresa->id,
                     'name' => 'Mesero',
                     'guard_name' => 'web',
-                ])->syncPermissions(['comandas.tomar']);
+                ])->syncPermissions(['comandas.tomar', 'comandas.dividir']);
 
                 $this->rolSeguro([
                     'empresa_id' => $empresa->id,

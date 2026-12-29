@@ -409,6 +409,10 @@ class ComandaService
     {
         $this->exigir($cajero, 'comandas.cobrar', 'No tienes permiso para cobrar cuentas.');
 
+        if (($pago['forma_pago'] ?? null) === self::PAGO_VARIOS) {
+            $this->exigir($cajero, 'comandas.dividir', 'No tienes permiso para dividir cuentas.');
+        }
+
         return DB::transaction(function () use ($empresa, $comandaId, $cajero, $pago) {
             $comanda = $this->bloquear($empresa, $comandaId);
             $arqueo = app(ArqueoCajaService::class)->arqueoAbiertoDe($cajero->id, $empresa);
@@ -483,7 +487,7 @@ class ComandaService
      */
     public function dividir(Empresa $empresa, int $comandaId, User $usuario, array $reparto): Comanda
     {
-        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para dividir cuentas.');
+        $this->exigir($usuario, 'comandas.dividir', 'No tienes permiso para dividir cuentas.');
 
         return DB::transaction(function () use ($empresa, $comandaId, $reparto) {
             $comanda = $this->bloquear($empresa, $comandaId);
@@ -562,7 +566,7 @@ class ComandaService
     /** Vuelve a juntar en una sola cuenta lo que falta por cobrar. */
     public function quitarDivision(Empresa $empresa, int $comandaId, User $usuario): Comanda
     {
-        $this->exigir($usuario, 'comandas.tomar', 'No tienes permiso para dividir cuentas.');
+        $this->exigir($usuario, 'comandas.dividir', 'No tienes permiso para dividir cuentas.');
 
         return DB::transaction(function () use ($empresa, $comandaId) {
             $comanda = $this->bloquear($empresa, $comandaId);

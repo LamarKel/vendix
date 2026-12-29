@@ -80,6 +80,7 @@ class Permisos
             'Restaurante' => [
                 'comandas.tomar' => 'Abrir mesas, tomar órdenes y enviarlas a cocina',
                 'comandas.cobrar' => 'Cobrar las cuentas de las mesas',
+                'comandas.dividir' => 'Dividir la cuenta de una mesa y cobrarla entre varias personas',
                 'comandas.anular' => 'Anular platos ya enviados a cocina y cancelar cuentas (supervisor)',
                 'mesas.administrar' => 'Crear y editar áreas y mesas',
             ],

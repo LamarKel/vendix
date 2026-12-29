@@ -15,6 +15,7 @@ use App\Models\Comanda;
 use App\Models\Empresa;
 use App\Models\Mesa;
 use App\Models\Producto;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\Venta;
 use App\Services\ArqueoCajaService;
@@ -27,6 +28,7 @@ use App\Support\FacturaImpresa;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use ReflectionMethod;
 use RuntimeException;
@@ -265,5 +267,40 @@ class DividirCuentaTest extends TestCase
             ->call('dividir', $this->reparto($c))->call('abrirCobro', 1)->assertSet('cobrando', false)
             ->call('cobrarEntre', 3)->assertSet('cobrando', false);
         $this->assertSame(3, $c->fresh()->cuentas);
+    }
+
+    public function test_el_administrador_decide_quien_divide(): void
+    {
+        $cajera = User::factory()->create(['empresa_id' => $this->empresa->id]);
+        $cajera->assignRole('Cajera');
+        $rol = Role::where('empresa_id', $this->empresa->id)->where('name', 'Cajera')->sole();
+        $rol->revokePermissionTo('comandas.dividir');
+        $c = $this->cuenta();
+        $this->actingAs($cajera->fresh());
+        app(ArqueoCajaService::class)->abrir('0', $cajera->id, $this->empresa);
+
+        Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)->assertSee('Imprimir cuenta')->assertDontSee('Dividir cuenta')
+            ->call('abrirDivision')->assertSet('dividiendo', false)
+            ->call('dividir', $this->reparto($c))->call('abrirCobro')->assertSet('cobrando', true)->assertDontSee('Entre varias personas')
+            ->call('cobrar', $this->pago(['forma_pago' => 'varios', 'pagos' => [['forma' => 'tarjeta', 'monto' => 1500]]]));
+        $this->assertSame([1, 0], [$c->fresh()->cuentas, Venta::count()]);
+
+        // Lo que otro ya dividió sí lo cobra, pero no lo puede juntar.
+        $this->servicio->dividir($this->empresa, $c->id, $this->admin, $this->reparto($c));
+        Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)->assertDontSee('Quitar división')
+            ->call('quitarDivision')->call('abrirCobro', 2)->call('cobrar', $this->pago());
+        $this->assertSame([3, 1], [$c->fresh()->cuentas, Venta::count()]);
+
+        $rol->givePermissionTo('comandas.dividir');
+        $this->actingAs($cajera->fresh());
+        Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)->assertSee('Quitar división');
+    }
+
+    public function test_la_actualizacion_conserva_a_quien_ya_podia(): void
+    {
+        DB::table('permissions')->where('name', 'comandas.dividir')->delete();
+        (require database_path('migrations/2026_12_29_000005_permiso_dividir_cuenta.php'))->up();
+        $con = Role::where('empresa_id', $this->empresa->id)->whereHas('permissions', fn ($q) => $q->where('name', 'comandas.dividir'))->orderBy('name')->pluck('name')->all();
+        $this->assertSame(['Administrador', 'Cajera', 'Mesero', 'Vendedor'], $con);
     }
 }

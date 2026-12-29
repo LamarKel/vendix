@@ -469,7 +469,7 @@ class Mesas extends Page
     public function abrirDivision(): void
     {
         $comanda = $this->comanda();
-        $this->dividiendo = $comanda !== null && ! $comanda->dividida() && $comanda->tipo !== TipoComanda::DELIVERY && $this->puede('comandas.tomar');
+        $this->dividiendo = $comanda !== null && ! $comanda->dividida() && $comanda->tipo !== TipoComanda::DELIVERY && $this->puede('comandas.dividir');
     }
 
     /** Cada unidad por separado, para tocarla. @return array<int, array{linea: int, texto: string, precio: string}> */

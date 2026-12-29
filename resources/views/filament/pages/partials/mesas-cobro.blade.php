@@ -15,7 +15,7 @@
       </div>
       <div class="ms-fila"><span class="ms-gris">Total a cobrar</span><span class="ms-total ms-num">{{ $dinero($aCobrar) }}</span></div>
       <div class="ms-formas" role="radiogroup" aria-label="Forma de pago">
-        @foreach (['efectivo' => 'Efectivo', 'tarjeta' => 'Tarjeta', 'transferencia' => 'Transferencia', 'mixto' => 'Efectivo y tarjeta', ...($comanda->tipo === \App\Enums\TipoComanda::DELIVERY ? [] : ['varios' => 'Entre varias personas'])] as $valor => $texto)
+        @foreach (['efectivo' => 'Efectivo', 'tarjeta' => 'Tarjeta', 'transferencia' => 'Transferencia', 'mixto' => 'Efectivo y tarjeta', ...($comanda->tipo === \App\Enums\TipoComanda::DELIVERY || ! $this->puede('comandas.dividir') ? [] : ['varios' => 'Entre varias personas'])] as $valor => $texto)
           <button type="button" class="ms-op" role="radio" x-bind:aria-checked="forma === '{{ $valor }}' ? 'true' : 'false'" x-on:click="elegir('{{ $valor }}')" @if ($valor === 'varios') style="grid-column:1/-1" @endif>{{ $texto }}</button>
         @endforeach
       </div>

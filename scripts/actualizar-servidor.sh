@@ -15,13 +15,15 @@ corre php artisan down --retry=30 || true
 trap 'corre php artisan up || true' EXIT
 
 echo "==> Código"
+# El código es de www-data y git corre como root: sin esto se niega ("dubious ownership").
+git config --global --get-all safe.directory | grep -qxF "$APP_DIR" || git config --global --add safe.directory "$APP_DIR"
 git fetch origin "$RAMA" && git reset --hard "origin/$RAMA"
 chown -R "$APP_USER":"$APP_USER" "$APP_DIR"
 
 echo "==> Dependencias"
 corre env COMPOSER_HOME=/tmp/composer composer install --no-dev --optimize-autoloader --no-interaction
-corre npm ci --no-audit --no-fund
-corre npm run build
+corre env npm_config_cache=/tmp/npm-vendix npm ci --no-audit --no-fund
+corre env npm_config_cache=/tmp/npm-vendix npm run build
 
 echo "==> Base de datos y caché"
 corre php artisan migrate --force

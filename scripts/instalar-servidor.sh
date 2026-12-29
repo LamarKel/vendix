@@ -40,6 +40,11 @@ aviso() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
 [[ "${ID}" == "ubuntu" ]] || aviso "Probado en Ubuntu 24.04; está usando ${PRETTY_NAME}."
 
 export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
+
+# Un servidor recién creado todavía se está preparando y tiene apt ocupado: esperar en vez de fallar.
+command -v cloud-init >/dev/null && { cloud-init status --wait >/dev/null 2>&1 || true; }
+echo 'DPkg::Lock::Timeout "300";' > /etc/apt/apt.conf.d/90vendix-espera
 
 paso "Paquetes base"
 apt-get update -y
@@ -92,6 +97,8 @@ sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'"
 
 paso "Código"
 mkdir -p /var/www
+# El código es de www-data y git corre como root: sin esto se niega ("dubious ownership").
+git config --global --get-all safe.directory | grep -qxF "$APP_DIR" || git config --global --add safe.directory "$APP_DIR"
 if [[ ! -d "$APP_DIR/.git" ]]; then
     git clone --branch "$RAMA" "$REPO" "$APP_DIR" || {
         aviso "No se pudo clonar ${REPO}. Si el repo es privado, agregue la deploy key (ver docs/instalacion-servidor.md) y vuelva a correr."
@@ -130,8 +137,9 @@ fi
 
 paso "Dependencias y compilación"
 sudo -u "$APP_USER" COMPOSER_HOME=/tmp/composer composer install --no-dev --optimize-autoloader --no-interaction
-sudo -u "$APP_USER" npm ci --no-audit --no-fund
-sudo -u "$APP_USER" npm run build
+# La carpeta personal de www-data (/var/www) es de root: el caché de npm va aparte.
+sudo -u "$APP_USER" env npm_config_cache=/tmp/npm-vendix npm ci --no-audit --no-fund
+sudo -u "$APP_USER" env npm_config_cache=/tmp/npm-vendix npm run build
 grep -q '^APP_KEY=base64' .env || sudo -u "$APP_USER" php artisan key:generate --force
 
 paso "Migraciones y datos iniciales"

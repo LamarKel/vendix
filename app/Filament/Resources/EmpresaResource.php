@@ -15,11 +15,12 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Schemas\Components\Utilities\Set;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -143,7 +144,26 @@ class EmpresaResource extends Resource
                     ]),
 
                 Section::make('Módulos')
+                    ->key('modulos-empresa')
                     ->description('Qué partes del sistema puede usar esta empresa. Desactivar un módulo solo lo oculta: sus datos existentes se conservan y reaparecen al reactivarlo.')
+                    ->headerActions([
+                        Action::make('soloLoDelNegocio')
+                            ->label('Dejar solo lo de este tipo de negocio')
+                            ->color('gray')
+                            // Solo mueve los interruptores: no vale hasta guardar. El de ingredientes se cobra aparte y no se toca.
+                            ->action(function (Get $get, Set $set): void {
+                                $perfil = $get('perfil');
+                                $activos = ($perfil instanceof PerfilEmpresa ? $perfil : PerfilEmpresa::tryFrom((string) $perfil))?->modulosPorDefecto() ?? [];
+
+                                foreach ($activos === [] ? [] : Modulo::cases() as $modulo) {
+                                    if ($modulo !== Modulo::RESTAURANTE_INGREDIENTES) {
+                                        $set("modulos.{$modulo->value}", in_array($modulo, $activos, true));
+                                    }
+                                }
+
+                                Notification::make()->title('Interruptores puestos. Revisa y dale a Guardar.')->success()->send();
+                            }),
+                    ])
                     ->columnSpanFull()
                     ->visible(fn (string $operation): bool => $operation === 'edit')
                     ->components([

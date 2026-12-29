@@ -122,6 +122,8 @@
     .ms-teclas { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(44px, 1fr); gap: .4rem; }
     .ms-teclas button { background: #fff; border: 1px solid #D3D8DD; border-radius: 6px; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; } .ms-teclas button:active { background: #E3E8EA; }
     .ms-teclas .ms-bill { font-size: .95rem; color: var(--verde); }
+    .ms-billetes { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; } .ms-billetes .ms-op { min-height: 42px; }
+    .ms-teclas.ms-tres { grid-template-columns: repeat(3, 1fr); }
     .ms-formas { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } .ms-formas .ms-op { justify-content: center; }
     @media (max-height: 560px) { .ms-elige:has(.ms-cobro) { padding: .4rem; } .ms-cobro > div { gap: .45rem; padding: .7rem .9rem; } .ms-teclas { grid-auto-rows: minmax(38px, 1fr); } .ms-monto { min-height: 44px; } }
 
@@ -194,6 +196,39 @@
           await this.$wire.cobrar({ forma_pago: this.forma, efectivo: this.efectivo, tarjeta: this.tarjeta, comprobante: this.comprobante,
             cliente_id: this.cliente?.id ?? null, turno_id: this.turno, cobra_motorista: this.turno !== '' && this.cobraMotorista });
         } finally { this.enviando = false; }
+      },
+    });
+
+    // Caja del turno: fondo al abrir, conteo de billetes (o solo el total) al cerrar.
+    window.cajaMesa ??= (d) => ({
+      vista: d.abierta ? 'menu' : 'abrir', fondo: '', porBillete: true, billete: d.billetes[0], cuenta: {}, total: '', enviando: false,
+      dinero(v) { return 'RD$ ' + (parseFloat(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+      get contado() { return this.porBillete ? d.billetes.reduce((s, b) => s + b * (parseInt(this.cuenta[b]) || 0), 0) : (parseFloat(this.total) || 0); },
+      get listo() { return this.vista === 'abrir' || (this.porBillete ? Object.values(this.cuenta).some((v) => v !== '') : this.total !== ''); },
+      siguiente() { this.billete = d.billetes[(d.billetes.indexOf(this.billete) + 1) % d.billetes.length]; },
+      tecla(t) {
+        const entero = this.vista === 'cerrar' && this.porBillete;
+        let v = this.vista === 'abrir' ? this.fondo : (entero ? (this.cuenta[this.billete] ?? '') : this.total);
+        if (t === 'borrar') v = v.slice(0, -1);
+        else if (t === '.') { if (! entero && ! v.includes('.')) v = (v || '0') + '.'; }
+        else if (! /\.\d\d$/.test(v) && v.length < (entero ? 5 : 9)) v = v === '0' ? t : v + t;
+        if (this.vista === 'abrir') this.fondo = v; else if (entero) this.cuenta = { ...this.cuenta, [this.billete]: v }; else this.total = v;
+      },
+      teclado(e) {
+        if (['menu', 'revisar'].includes(this.vista) || document.querySelector('.fi-modal-open') || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (/^[0-9.]$/.test(e.key)) this.tecla(e.key);
+        else if (e.key === 'Backspace') this.tecla('borrar');
+      },
+      async guardar() {
+        if (! this.listo || this.enviando) return;
+        this.enviando = true;
+        const contado = [this.porBillete ? this.cuenta : {}, this.porBillete ? null : this.total];
+        try {
+          if (this.vista === 'abrir') await this.$wire.abrirCaja(this.fondo || '0');
+          else if (this.vista === 'cerrar') { if (await this.$wire.revisarCierre(...contado)) this.vista = 'revisar'; }
+          else await this.$wire.cerrarCaja(...contado);
+        }
+        finally { this.enviando = false; }
       },
     });
 
@@ -370,7 +405,11 @@
     </div>
   @else
     <header class="ms-barra">
-      <a href="{{ \Filament\Facades\Filament::getUrl() }}" class="ms-salir" title="Salir al panel"><x-filament::icon icon="heroicon-o-arrow-left" /><span class="ms-marca">{{ $marca }}</span></a>
+      @if ($salida = \App\Support\PantallaInicial::alSalirDeMesas())
+        <a href="{{ $salida }}" class="ms-salir" title="Salir al panel"><x-filament::icon icon="heroicon-o-arrow-left" /><span class="ms-marca">{{ $marca }}</span></a>
+      @else
+        <span class="ms-salir" style="cursor:default"><span class="ms-marca">{{ $marca }}</span></span>
+      @endif
       <nav class="ms-tabs" role="tablist" aria-label="Áreas">
         @foreach ($areas as $a)
           <button type="button" role="tab" class="ms-tab" wire:key="area-{{ $a->id }}" aria-selected="{{ $zona === (string) $a->id ? 'true' : 'false' }}" wire:click="verZona('{{ $a->id }}')">{{ $a->nombre }}</button>
@@ -389,6 +428,10 @@
             @if ($area)<button type="button" class="ms-btn" wire:click="editarPlano">Editar plano</button>@endif
             {{ $this->nuevaAreaAction }}
           @endif
+        @endif
+        @if ($this->puede('comandas.cobrar'))<button type="button" class="ms-btn" wire:click="verCaja">{{ $this->arqueoAbierto() ? 'Caja' : 'Abrir caja' }}</button>@endif
+        @if (! $salida)
+          <form method="post" action="{{ \Filament\Facades\Filament::getLogoutUrl() }}">@csrf<button type="submit" class="ms-btn">Cerrar sesión</button></form>
         @endif
         <button type="button" class="ms-btn ms-ico" x-on:click="completa()" title="Pantalla completa" aria-label="Pantalla completa"><x-filament::icon icon="heroicon-o-arrows-pointing-out" /></button>
       </div>
@@ -435,10 +478,11 @@
         </div>
       @endif
       @if ($comanda || $libre)
-        <div class="ms-velo" wire:click="cerrarCuenta" x-on:keydown.escape.window="if (! $wire.cobrando && ! document.querySelector('.fi-modal-open')) $wire.cerrarCuenta()"></div>
+        <div class="ms-velo" wire:click="cerrarCuenta" x-on:keydown.escape.window="if (! $wire.cobrando && ! $wire.viendoCaja && ! document.querySelector('.fi-modal-open')) $wire.cerrarCuenta()"></div>
         @include('filament.pages.partials.mesas-cuenta', ['cajon' => true])
         @if ($cobrando && $comanda)@include('filament.pages.partials.mesas-cobro')@endif
       @endif
+      @if ($viendoCaja)@include('filament.pages.partials.mesas-caja')@endif
     </div>
   @endif
 

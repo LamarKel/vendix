@@ -7,6 +7,7 @@ use App\Filament\Pages\Auth\EditProfile;
 use App\Http\Middleware\EstablecerEmpresaPermisos;
 use App\Http\Middleware\VerificarLicencia;
 use App\Models\Empresa;
+use App\Support\Respaldo\EstadoVps;
 use Filament\Actions\Action;
 use Filament\Enums\UserMenuPosition;
 use Filament\FontProviders\LocalFontProvider;
@@ -15,7 +16,6 @@ use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Navigation\NavigationGroup;
-use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -132,7 +132,7 @@ class AdminPanelProvider extends PanelProvider
             // PC de respaldo atendiendo sin internet: franja de aviso arriba.
             ->renderHook(
                 PanelsRenderHook::BODY_START,
-                fn () => \App\Support\Respaldo\EstadoVps::esRespaldo() ? view('filament.hooks.modo-respaldo') : '',
+                fn () => EstadoVps::esRespaldo() ? view('filament.hooks.modo-respaldo') : '',
             )
             // Puente al agente de impresión local (impresoras tipo AGENTE: sin diálogo).
             ->renderHook(
@@ -157,9 +157,6 @@ class AdminPanelProvider extends PanelProvider
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverClusters(in: app_path('Filament/Clusters'), for: 'App\Filament\Clusters')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
-            ->pages([
-                Dashboard::class,
-            ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             // FilamentInfoWidget (el bloque de Documentación/GitHub que Filament muestra por
             // defecto en el dashboard) se deja fuera a propósito: es material promocional del

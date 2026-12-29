@@ -108,6 +108,27 @@ class ArqueoCajaResourceTest extends TestCase
         $this->assertSame('100.00', (string) $arqueo->diferencia);
     }
 
+    public function test_al_cerrar_se_ve_lo_que_debe_haber_y_se_puede_contar_otra_vez(): void
+    {
+        $usuario = $this->usuarioConPermiso();
+        $arqueo = app(ArqueoCajaService::class)->abrir('500.00', $usuario->id, $this->empresaDefault);
+
+        Livewire::actingAs($usuario)->test(ListArqueosCaja::class)
+            ->mountTableAction('cerrarCaja', $arqueo)
+            ->setTableActionData(['efectivo_contado' => '450'])
+            ->goToNextWizardStep(schema: 'mountedActionSchema0')
+            ->assertMountedActionModalSee('Monto de apertura')->assertMountedActionModalSee('Debe haber en la caja')->assertMountedActionModalSee('Faltan RD$ 50.00')
+            ->goToPreviousWizardStep(schema: 'mountedActionSchema0')
+            ->setTableActionData(['efectivo_contado' => '500'])
+            ->goToNextWizardStep(schema: 'mountedActionSchema0')
+            ->assertMountedActionModalSee('Cuadra exacto')
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+
+        $arqueo->refresh();
+        $this->assertSame('0.00', (string) $arqueo->diferencia);
+        $this->assertSame('-50.00', (string) $arqueo->primera_diferencia);
+    }
+
     public function test_accion_cerrar_caja_no_visible_para_otro_usuario(): void
     {
         $abrio = $this->usuarioConPermiso();

@@ -68,7 +68,8 @@ class RestauranteDemoSeeder extends Seeder
             $admin->update(['pin_autorizacion' => Hash::make('1234')]);
         }
 
-        $cajera = $this->crearUsuarioDemo($empresa, 'Laura Caja', 'caja@restaurante.test', 'Vendedor');
+        $cajera = $this->crearUsuarioDemo($empresa, 'Laura Caja', 'caja@restaurante.test', 'Cajera');
+        $cajera->syncRoles(['Cajera']); // una demo anterior la tenía como Vendedor
         $mesero = $this->crearUsuarioDemo($empresa, 'Pedro Mesero', 'mesero@restaurante.test', 'Mesero');
 
         $menu = $this->sembrarMenu($empresa);

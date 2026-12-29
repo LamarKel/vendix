@@ -13,6 +13,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -20,14 +21,18 @@ use Filament\Infolists\Components\RepeatableEntry\TableColumn as InfolistTableCo
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
+use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use RuntimeException;
+use Throwable;
 
 class ArqueoCajaResource extends Resource
 {
@@ -91,6 +96,10 @@ class ArqueoCajaResource extends Resource
                     TextEntry::make('efectivo_contado')->label('Efectivo contado')->money('DOP')->placeholder('—'),
                     TextEntry::make('diferencia')->label('Diferencia')->money('DOP')->placeholder('—')
                         ->color(fn (?string $state) => $state === null ? null : (bccomp($state, '0', 2) < 0 ? 'danger' : 'success')),
+                    TextEntry::make('primera_diferencia')->label('Diferencia del primer conteo')->money('DOP')
+                        ->helperText('Contó otra vez antes de cerrar.')
+                        ->visible(fn ($record) => $record->estaCerrado() && $record->primera_diferencia !== null
+                            && bccomp((string) $record->primera_diferencia, (string) $record->diferencia, 2) !== 0),
                     TextEntry::make('notas')->label('Notas')->placeholder('—')->columnSpanFull(),
                 ]),
 
@@ -235,39 +244,58 @@ class ArqueoCajaResource extends Resource
                     ->label('Cerrar caja')
                     ->icon('heroicon-o-lock-closed')
                     ->color('warning')
-                    ->requiresConfirmation()
                     // Mismo criterio que exige ArqueoCajaService::cerrar(): quien abrió el turno
                     // siempre puede cerrarlo; además, quien tiene 'arqueo.cerrar_ajeno'
                     // (Administrador) puede cerrar la caja de cualquier cajero de su empresa.
                     ->visible(fn (ArqueoCaja $record): bool => $record->estaAbierto()
                         && ($record->user_id === auth()->id() || (auth()->user()?->can('arqueo.cerrar_ajeno') ?? false)))
                     ->modalHeading('Cerrar caja')
-                    ->modalDescription('Cuente el efectivo de la gaveta. Puede contar billete por billete o poner solo el total.')
                     ->modalWidth('2xl')
-                    ->schema([
-                        \Filament\Schemas\Components\Grid::make(5)->schema(
-                            collect(ArqueoCajaService::DENOMINACIONES)->map(fn (int $d) => TextInput::make("billetes.{$d}")
-                                ->label('RD$ '.number_format($d))
+                    ->modalSubmitActionLabel('Cerrar caja')
+                    // Primero cuenta y después ve lo que debe haber; si no cuadra, vuelve atrás y cuenta otra vez.
+                    ->steps([
+                        Step::make('Contar')->description('Cuente la gaveta billete por billete o ponga solo el total')->schema([
+                            Grid::make(5)->schema(
+                                collect(ArqueoCajaService::DENOMINACIONES)->map(fn (int $d) => TextInput::make("billetes.{$d}")
+                                    ->label('RD$ '.number_format($d))
+                                    ->numeric()
+                                    ->minValue(0)
+                                    ->integer()
+                                    ->placeholder('0')
+                                    ->live(onBlur: true))->all()
+                            ),
+                            Placeholder::make('total_conteo')
+                                ->label('Total contado')
+                                ->content(fn (callable $get) => 'RD$ '.number_format(collect(ArqueoCajaService::DENOMINACIONES)
+                                    ->sum(fn ($d) => $d * (int) ($get("billetes.{$d}") ?? 0)), 2)),
+                            TextInput::make('efectivo_contado')
+                                ->label('…o solo el total contado')
                                 ->numeric()
+                                ->prefix('RD$')
                                 ->minValue(0)
-                                ->integer()
-                                ->placeholder('0')
-                                ->live(onBlur: true))->all()
-                        ),
-                        \Filament\Forms\Components\Placeholder::make('total_conteo')
-                            ->label('Total contado')
-                            ->content(fn (callable $get) => 'RD$ '.number_format(collect(ArqueoCajaService::DENOMINACIONES)
-                                ->sum(fn ($d) => $d * (int) ($get("billetes.{$d}") ?? 0)), 2)),
-                        TextInput::make('efectivo_contado')
-                            ->label('…o solo el total contado')
-                            ->numeric()
-                            ->prefix('RD$')
-                            ->minValue(0)
-                            ->helperText('Si llenó el conteo de billetes, este campo se ignora.')
-                            ->required(fn (callable $get) => collect($get('billetes') ?? [])->filter(fn ($v) => (int) $v > 0)->isEmpty()),
-                        Textarea::make('notas')
-                            ->label('Notas (opcional)')
-                            ->rows(2),
+                                ->helperText('Si llenó el conteo de billetes, este campo se ignora.')
+                                ->required(fn (callable $get) => collect($get('billetes') ?? [])->filter(fn ($v) => (int) $v > 0)->isEmpty()),
+                            Textarea::make('notas')
+                                ->label('Notas (opcional)')
+                                ->rows(2),
+                        ])->afterValidation(function (Get $get, ArqueoCaja $record): void {
+                            try {
+                                self::revision($record, $get);
+                            } catch (Throwable $e) {
+                                Notification::make()->title(MensajeError::para($e))->danger()->send();
+
+                                throw new Halt;
+                            }
+                        }),
+                        Step::make('Revisar y cerrar')->description('Si no cuadra, vuelva atrás y cuente otra vez')->schema([
+                            Placeholder::make('revision')
+                                ->hiddenLabel()
+                                ->content(fn (Get $get, ArqueoCaja $record) => view('filament.arqueo.revision', ['r' => rescue(
+                                    fn () => self::revision($record, $get, false),
+                                    ['lineas' => [], 'aparte' => [], 'esperado' => '0', 'contado' => '0', 'diferencia' => '0'],
+                                    false,
+                                )])),
+                        ]),
                     ])
                     ->action(function (ArqueoCaja $record, array $data): void {
                         $billetes = collect($data['billetes'] ?? [])->filter(fn ($v) => (int) $v > 0)->all();
@@ -281,7 +309,7 @@ class ArqueoCajaResource extends Resource
                                 auth()->user()?->can('arqueo.cerrar_ajeno') ?? false,
                                 $billetes === [] ? null : $billetes,
                             );
-                        } catch (\Throwable $e) {
+                        } catch (Throwable $e) {
                             Notification::make()->title(MensajeError::para($e))->danger()->send();
 
                             return;
@@ -308,6 +336,17 @@ class ArqueoCajaResource extends Resource
                     ->url(fn (ArqueoCaja $record) => route('arqueos-caja.pdf', $record), shouldOpenInNewTab: true),
             ])
             ->defaultSort('abierto_en', 'desc');
+    }
+
+    /** Cuadre de lo contado en el formulario. Con $anotar queda guardada la diferencia del primer conteo. */
+    private static function revision(ArqueoCaja $arqueo, Get $get, bool $anotar = true): array
+    {
+        $billetes = collect($get('billetes') ?? [])->filter(fn ($v) => (int) $v > 0)->all();
+
+        return app(ArqueoCajaService::class)->revisarCierre(
+            $arqueo, (string) ($get('efectivo_contado') ?: '0'), (int) auth()->id(),
+            auth()->user()?->can('arqueo.cerrar_ajeno') ?? false, $billetes === [] ? null : $billetes, $anotar,
+        );
     }
 
     public static function getEloquentQuery(): Builder

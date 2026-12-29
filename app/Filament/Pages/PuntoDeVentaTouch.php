@@ -8,6 +8,7 @@ use App\Enums\Modulo;
 use App\Enums\OrigenVenta;
 use App\Enums\TipoComprobante;
 use App\Enums\TipoVenta;
+use App\Models\Caja;
 use App\Models\Caja as CajaRegistradora;
 use App\Models\Categoria;
 use App\Models\Producto;
@@ -15,7 +16,6 @@ use App\Models\Venta;
 use App\Services\ArqueoCajaService;
 use App\Support\MensajeError;
 use BackedEnum;
-use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
@@ -82,14 +82,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
 
     public static function modulo(): Modulo
     {
-        return Modulo::VENTAS_CAJAS;
-    }
-
-    /** Además de Cajas registradoras (modulo()), requiere el Punto de Venta encendido. */
-    public static function canAccess(): bool
-    {
-        return parent::canAccess()
-            && (Filament::getTenant()?->tieneModulo(Modulo::VENTAS_POS) ?? false);
+        return Modulo::VENTAS_POS_TACTIL;
     }
 
     public static function puedeAccederPorPermiso(): bool
@@ -547,7 +540,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
         }
     }
 
-    protected function cajaParaSucursal(): ?\App\Models\Caja
+    protected function cajaParaSucursal(): ?Caja
     {
         return $this->cajaSeleccionada();
     }

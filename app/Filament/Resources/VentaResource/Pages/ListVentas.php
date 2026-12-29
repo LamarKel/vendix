@@ -18,7 +18,7 @@ class ListVentas extends ListRecords
                 ->label('Ir a Caja')
                 ->icon('heroicon-o-shopping-cart')
                 ->url(Caja::getUrl())
-                ->visible(fn (): bool => auth()->user()?->can('pos.acceder') ?? false),
+                ->visible(fn (): bool => Caja::canAccess()),
         ];
     }
 }

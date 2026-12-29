@@ -36,15 +36,19 @@ enum PerfilEmpresa: string
             Modulo::MAESTROS_PROVEEDORES,
             Modulo::MAESTROS_PRODUCTOS,
             Modulo::MAESTROS_CATEGORIAS,
-            Modulo::VENTAS_POS,
+            Modulo::ESCRITORIO,
+            Modulo::REPORTES,
             Modulo::VENTAS_LISTADO,
-            Modulo::VENTAS_CAJAS,
             Modulo::IMPRESORAS,
         ];
 
         return match ($this) {
             self::FACTURACION, self::RETAIL => [
                 ...$base,
+                Modulo::VENTAS_POS,
+                Modulo::VENTAS_CAJA,
+                Modulo::VENTAS_POS_TACTIL,
+                Modulo::VENTAS_CAJAS,
                 Modulo::MAESTROS_DESCUENTOS,
                 Modulo::MAESTROS_PROMOCIONES,
                 Modulo::MAESTROS_LISTAS_PRECIO,
@@ -64,6 +68,7 @@ enum PerfilEmpresa: string
                 Modulo::AUDITORIA,
             ],
             self::RESTAURANTE => [
+                // Se cobra desde Mesas: Caja, Facturación y POS táctil nacen apagados.
                 ...$base,
                 Modulo::RESTAURANTE,
                 Modulo::MAESTROS_DESCUENTOS,

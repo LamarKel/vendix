@@ -61,10 +61,10 @@
         <button type="button" class="ms-btn ms-btn-p" wire:click="enviar" wire:loading.attr="disabled" wire:target="enviar">Enviar a cocina</button>
       @endif
       @if ($cajon)
-        @php $cobra = $vivas->isNotEmpty() && ($this->puedeCobrar() || $this->abrirCajaAction->isVisible()); @endphp
+        @php $cobra = $vivas->isNotEmpty() && $this->puede('comandas.cobrar'); @endphp
         <div class="{{ $toma && $cobra ? 'ms-dos' : '' }}">
           @if ($toma)<button type="button" class="ms-btn" wire:click="verMenu">Agregar artículos</button>@endif
-          @if ($cobra && $this->puedeCobrar())<button type="button" class="ms-btn ms-btn-p" wire:click="abrirCobro">Cobrar</button>@elseif ($cobra){{ $this->abrirCajaAction }}@endif
+          @if ($cobra && $this->puedeCobrar())<button type="button" class="ms-btn ms-btn-p" wire:click="abrirCobro">Cobrar</button>@elseif ($cobra)<button type="button" class="ms-btn ms-btn-p" wire:click="verCaja">Abrir caja</button>@endif
         </div>
         @if ($toma)
           <div class="ms-enlaces">

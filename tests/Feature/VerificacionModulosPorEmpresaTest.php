@@ -18,6 +18,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\Finder\Finder;
 use Tests\TestCase;
 
 /**
@@ -180,7 +181,7 @@ class VerificacionModulosPorEmpresaTest extends TestCase
         [$empresa] = $this->empresaConAdmin('Empresa Dependencias SRL');
 
         $this->expectException(DependenciaModuloException::class);
-        $this->expectExceptionMessage('No se puede desactivar «Productos»: «Punto de Venta» lo necesita para funcionar.');
+        $this->expectExceptionMessage('No se puede desactivar «Productos»: «Facturación» lo necesita para funcionar.');
 
         app(ModulosEmpresaService::class)->actualizarModulos($empresa, [
             Modulo::MAESTROS_PRODUCTOS->value => false,
@@ -205,7 +206,6 @@ class VerificacionModulosPorEmpresaTest extends TestCase
         $this->assertFalse($empresa->tieneModulo(Modulo::VENTAS_POS));
     }
 
-
     /**
      * 7. Ninguna pantalla con RestringidoPorModulo sobrescribe canAccess(): eso salta la revisión
      *    del módulo. El permiso propio va en puedeAccederPorPermiso().
@@ -214,7 +214,7 @@ class VerificacionModulosPorEmpresaTest extends TestCase
     {
         // Los métodos de un trait aparecen como declarados por la clase en Reflection, así que se
         // busca la declaración en el código de cada clase que usa el trait.
-        $infractoras = collect(\Symfony\Component\Finder\Finder::create()->files()->in(app_path('Filament'))->name('*.php'))
+        $infractoras = collect(Finder::create()->files()->in(app_path('Filament'))->name('*.php'))
             ->filter(fn ($archivo) => str_contains($archivo->getContents(), 'use RestringidoPorModulo;')
                 && preg_match('/function\s+canAccess\s*\(/', $archivo->getContents()))
             ->map(fn ($archivo) => $archivo->getRelativePathname())

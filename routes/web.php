@@ -2,7 +2,10 @@
 
 use App\Http\Controllers\AprobacionComercialEcfController;
 use App\Http\Controllers\ArqueoCajaPdfController;
+use App\Http\Controllers\ComandaTicketController;
 use App\Http\Controllers\CotizacionPdfController;
+use App\Http\Controllers\DespachoPdfController;
+use App\Http\Controllers\DocumentoPdfController;
 use App\Http\Controllers\ImpresoraPruebaController;
 use App\Http\Controllers\OrdenCompraPdfController;
 use App\Http\Controllers\PedidoCompraPdfController;
@@ -25,6 +28,9 @@ use App\Http\Controllers\VentaEcfXmlController;
 use App\Http\Controllers\VentaTicketController;
 use App\Http\Middleware\EstablecerEmpresaPermisos;
 use App\Livewire\DisplayCliente;
+use App\Services\ImportarProductosService;
+use App\Support\Respaldo\EstadoVps;
+use App\Support\Respaldo\OperacionesRespaldo;
 use Illuminate\Support\Facades\Route;
 
 // La app es 100% panel de Filament: la raíz solo redirige a /admin (login incluido).
@@ -66,21 +72,20 @@ Route::middleware(['auth', EstablecerEmpresaPermisos::class, 'throttle:pdf'])->g
 
     // Plantilla de importación de productos (no tiene datos de nadie: solo encabezados y ejemplo).
     Route::get('/productos/plantilla-importacion', fn () => response()
-        ->download(app(\App\Services\ImportarProductosService::class)->plantilla(), 'plantilla-productos-vendix.xlsx')
+        ->download(app(ImportarProductosService::class)->plantilla(), 'plantilla-productos-vendix.xlsx')
         ->deleteFileAfterSend())
         ->middleware('can:productos.crear')
         ->name('productos.plantilla');
 
-    Route::get('/documentos/{tipo}/{id}/pdf', \App\Http\Controllers\DocumentoPdfController::class)
+    Route::get('/documentos/{tipo}/{id}/pdf', DocumentoPdfController::class)
         ->whereNumber('id')
         ->name('documentos.pdf');
 
-    Route::get('/despachos/{despacho}/pdf', \App\Http\Controllers\DespachoPdfController::class)
+    Route::get('/despachos/{despacho}/pdf', DespachoPdfController::class)
         ->middleware('can:despachos.ver')
         ->name('despachos.pdf');
 
     Route::get('/arqueos-caja/{arqueoCaja}/pdf', ArqueoCajaPdfController::class)
-        ->middleware('can:gestionar_arqueo_caja')
         ->name('arqueos-caja.pdf');
 
     Route::get('/ventas/{venta}/ticket', VentaTicketController::class)
@@ -88,7 +93,7 @@ Route::middleware(['auth', EstablecerEmpresaPermisos::class, 'throttle:pdf'])->g
         ->name('ventas.ticket');
 
     // Comanda de cocina, anulación o cuenta (restaurante).
-    Route::get('/comandas/{comanda}/imprimir/{tipo}', \App\Http\Controllers\ComandaTicketController::class)
+    Route::get('/comandas/{comanda}/imprimir/{tipo}', ComandaTicketController::class)
         ->whereNumber('comanda')
         ->whereIn('tipo', ['cocina', 'anulacion', 'cuenta'])
         ->middleware('can:comandas.tomar')
@@ -97,7 +102,6 @@ Route::middleware(['auth', EstablecerEmpresaPermisos::class, 'throttle:pdf'])->g
     Route::get('/impresoras/{impresora}/prueba', ImpresoraPruebaController::class)
         ->middleware('can:impresoras.administrar')
         ->name('impresoras.prueba');
-
 
     // Todas las rutas de este grupo generan PDFs para descargar: es la acción "exportar", distinta
     // de solo ver el reporte en pantalla (reportes.ver, gateado a nivel de página).
@@ -138,11 +142,11 @@ Route::post('/fe/aprobacioncomercial/api/ecf', AprobacionComercialEcfController:
 
 // PC de respaldo: estado propio (lo atiende siempre el respaldo, nunca se pasa al VPS).
 Route::get('/respaldo-local/estado', function () {
-    \App\Support\Respaldo\EstadoVps::olvidar();
+    EstadoVps::olvidar();
 
     return response()->json([
         'modo' => config('respaldo.modo'),
-        'en_linea' => \App\Support\Respaldo\EstadoVps::enLinea(),
-        'pendientes' => \App\Support\Respaldo\OperacionesRespaldo::pendientes(),
+        'en_linea' => EstadoVps::enLinea(),
+        'pendientes' => OperacionesRespaldo::pendientes(),
     ]);
 })->middleware('throttle:60,1')->name('respaldo.local.estado');

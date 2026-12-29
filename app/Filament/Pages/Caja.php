@@ -37,7 +37,7 @@ class Caja extends PuntoDeVenta
 
     public static function modulo(): Modulo
     {
-        return Modulo::VENTAS_POS;
+        return Modulo::VENTAS_CAJA;
     }
 
     public static function puedeAccederPorPermiso(): bool

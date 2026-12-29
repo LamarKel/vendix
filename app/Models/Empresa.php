@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Modulo;
 use App\Enums\PerfilEmpresa;
+use App\Services\LocalidadService;
 use Filament\Models\Contracts\HasName;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -47,7 +48,7 @@ class Empresa extends Model implements HasName
         });
 
         // Toda empresa nace con su sucursal principal y sus localidades (Tienda, Recibo, Almacén).
-        static::created(fn (Empresa $empresa) => app(\App\Services\LocalidadService::class)->asegurarEstructura($empresa));
+        static::created(fn (Empresa $empresa) => app(LocalidadService::class)->asegurarEstructura($empresa));
     }
 
     private static function slugUnico(string $razonSocial): string
@@ -131,11 +132,18 @@ class Empresa extends Model implements HasName
             return false;
         }
 
+        return $this->moduloEncendido($modulo);
+    }
+
+    /** El interruptor tal como está guardado, sin mirar si la empresa usa e-CF. */
+    public function moduloEncendido(Modulo $modulo): bool
+    {
         if ($this->modulosCache === null) {
             $this->modulosCache = $this->modulos()->get()->keyBy(fn (EmpresaModulo $m) => $m->modulo->value);
         }
 
-        return $this->modulosCache->get($modulo->value)?->habilitado ?? $modulo->habilitadoSinFila();
+        return $this->modulosCache->get($modulo->value)?->habilitado
+            ?? ($modulo->habilitadoSinFila() && collect($modulo->heredaDe())->every(fn (Modulo $m) => $this->moduloEncendido($m)));
     }
 
     /** Recetas e inventario de ingredientes: solo lo enciende el super-admin, y solo en restaurantes. */
@@ -162,7 +170,7 @@ class Empresa extends Model implements HasName
             ->useLogName('Empresas');
     }
 
-    public function pagosSuscripcion(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function pagosSuscripcion(): HasMany
     {
         return $this->hasMany(PagoSuscripcion::class);
     }

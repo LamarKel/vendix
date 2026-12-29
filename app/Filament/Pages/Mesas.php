@@ -9,6 +9,7 @@ use App\Enums\Modulo;
 use App\Enums\ModuloImpresion;
 use App\Enums\TipoComanda;
 use App\Enums\TipoVenta;
+use App\Filament\Concerns\RegistraMovimientosDeCaja;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Models\AreaRestaurante;
 use App\Models\ArqueoCaja;
@@ -46,6 +47,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Locked;
 use RuntimeException;
 use Throwable;
 use UnitEnum;
@@ -58,6 +60,7 @@ use UnitEnum;
  */
 class Mesas extends Page
 {
+    use RegistraMovimientosDeCaja;
     use RestringidoPorModulo;
 
     protected string $view = 'filament.pages.mesas';
@@ -92,6 +95,12 @@ class Mesas extends Page
     public bool $editando = false;
 
     public bool $cobrando = false;
+
+    public bool $viendoCaja = false;
+
+    /** Cuadre que se enseña antes de cerrar la caja. @var array<string, mixed>|null */
+    #[Locked]
+    public ?array $revision = null;
 
     /** Plato tocado que tiene extras: se elige antes de agregarlo. @var array{producto: int, presentacion: ?int}|null */
     public ?array $eligiendo = null;
@@ -588,23 +597,114 @@ class Mesas extends Page
             });
     }
 
-    public function abrirCajaAction(): Action
-    {
-        return Action::make('abrirCaja')
-            ->label('Abrir caja')
-            ->visible(fn (): bool => $this->puede('comandas.cobrar') && $this->arqueo() === null)
-            ->modalWidth(Width::Small)
-            ->schema([TextInput::make('fondo')->label('Fondo inicial')->prefix('RD$')->numeric()->minValue(0)->maxValue(999999)->default('0')->required()])
-            ->action(function (array $data): void {
-                try {
-                    app(ArqueoCajaService::class)->abrir((string) $data['fondo'], (int) auth()->id(), $this->empresa());
-                } catch (Throwable $e) {
-                    Notification::make()->title(MensajeError::para($e))->danger()->send();
+    // ---------------------------------------------------------------- Caja
 
-                    return;
-                }
-                Notification::make()->title('Caja abierta')->success()->send();
-            });
+    /** Para RegistraMovimientosDeCaja. */
+    public function arqueoAbierto(): ?ArqueoCaja
+    {
+        return $this->arqueo();
+    }
+
+    /** Abre la ventana de la caja: el fondo si está cerrada; efectivo y cierre si está abierta. */
+    public function verCaja(): void
+    {
+        $this->viendoCaja = $this->puede('comandas.cobrar');
+        $this->revision = null;
+    }
+
+    /** @param mixed $fondo viene del navegador */
+    public function abrirCaja($fondo): void
+    {
+        if (! $this->puede('comandas.cobrar')) {
+            return;
+        }
+
+        try {
+            if (! is_numeric($fondo) || (float) $fondo < 0 || (float) $fondo > 999999) {
+                throw new RuntimeException('Escribe el fondo con el que abres la caja.');
+            }
+            app(ArqueoCajaService::class)->abrir((string) $fondo, (int) auth()->id(), $this->empresa());
+        } catch (Throwable $e) {
+            Notification::make()->title(MensajeError::para($e))->danger()->send();
+
+            return;
+        }
+
+        $this->viendoCaja = false;
+        $this->cobrando = $this->comanda() !== null;
+        Notification::make()->title('Caja abierta')->success()->send();
+    }
+
+    /** Cuentas sin cobrar, para avisar antes de cerrar la caja. */
+    public function cuentasAbiertas(): int
+    {
+        return Comanda::query()->where('empresa_id', $this->empresa()->id)->vivas()->count();
+    }
+
+    /**
+     * Ya contó: le enseña lo que debe haber. true = pasar a la revisión.
+     *
+     * @param  array<int|string, mixed>  $billetes  denominación => cantidad
+     * @param  mixed  $total  solo si no se contó por billetes
+     */
+    public function revisarCierre(array $billetes, $total = null): bool
+    {
+        $this->revision = $this->conMiCaja($billetes, $total, fn (ArqueoCaja $arqueo, string $efectivo, ?array $conteo): array => app(ArqueoCajaService::class)
+            ->revisarCierre($arqueo, $efectivo, (int) auth()->id(), conteoBilletes: $conteo));
+
+        return $this->revision !== null;
+    }
+
+    /**
+     * Cierra la caja de quien está usando la pantalla (nunca la de otro).
+     *
+     * @param  array<int|string, mixed>  $billetes
+     * @param  mixed  $total
+     */
+    public function cerrarCaja(array $billetes, $total = null): void
+    {
+        $cerrado = $this->conMiCaja($billetes, $total, fn (ArqueoCaja $arqueo, string $efectivo, ?array $conteo): ArqueoCaja => app(ArqueoCajaService::class)
+            ->cerrar($arqueo, $efectivo, null, (int) auth()->id(), conteoBilletes: $conteo));
+
+        if ($cerrado === null) {
+            return;
+        }
+
+        $this->viendoCaja = $this->cobrando = false;
+        $this->revision = null;
+        $dif = (float) $cerrado->diferencia;
+        Notification::make()
+            ->title('Caja cerrada')
+            ->body($dif == 0.0 ? 'Cuadró exacto.' : ($dif > 0 ? 'Sobran RD$ ' : 'Faltan RD$ ').number_format(abs($dif), 2))
+            ->status($dif == 0.0 ? 'success' : 'warning')
+            ->persistent()
+            ->actions([
+                Action::make('imprimirCierre')->label('Imprimir cierre')->button()
+                    ->url(route('arqueos-caja.pdf', $cerrado), shouldOpenInNewTab: true),
+            ])
+            ->send();
+    }
+
+    /** Valida lo contado (viene del navegador) y ejecuta sobre la caja propia; null = no se pudo y ya se avisó. */
+    private function conMiCaja(array $billetes, mixed $total, callable $hacer): mixed
+    {
+        $arqueo = $this->arqueo();
+
+        if ($arqueo === null || ! $this->puede('comandas.cobrar')) {
+            return null;
+        }
+
+        try {
+            if ($total !== null && (! is_numeric($total) || (float) $total < 0 || (float) $total > 99999999)) {
+                throw new RuntimeException('Escribe el efectivo que contaste.');
+            }
+
+            return $hacer($arqueo, (string) ($total ?? '0'), $total !== null ? null : array_map(fn ($v): int => is_numeric($v) ? (int) $v : 0, $billetes));
+        } catch (Throwable $e) {
+            Notification::make()->title(MensajeError::para($e))->danger()->send();
+
+            return null;
+        }
     }
 
     // ---------------------------------------------------------------- Cobro

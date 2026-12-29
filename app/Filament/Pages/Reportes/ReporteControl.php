@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Reportes;
 
+use App\Filament\Clusters\Reportes;
+use App\Filament\Concerns\ExigeModuloReportes;
 use App\Services\AlertaAntirroboService;
 use BackedEnum;
 use Filament\Facades\Filament;
@@ -15,6 +17,8 @@ use Illuminate\Support\Collection;
 /** Control antirrobo: ranking por persona de anulaciones, descuentos, devoluciones y faltantes. */
 class ReporteControl extends Page
 {
+    use ExigeModuloReportes;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShieldExclamation;
 
     protected static ?string $navigationLabel = 'Control antirrobo';
@@ -25,7 +29,7 @@ class ReporteControl extends Page
 
     protected static ?string $title = 'Control antirrobo';
 
-    protected static ?string $cluster = \App\Filament\Clusters\Reportes::class;
+    protected static ?string $cluster = Reportes::class;
 
     protected static ?string $slug = 'control';
 

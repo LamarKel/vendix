@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\PerfilEmpresa;
 use App\Models\Empresa;
 use App\Models\Role;
+use App\Services\RolesEmpresaService;
 use App\Support\Permisos;
 use Illuminate\Console\Command;
 use Spatie\Permission\Models\Permission;
@@ -33,6 +35,12 @@ class SincronizarPermisosCommand extends Command
             setPermissionsTeamId($empresa->id);
             Role::where('empresa_id', $empresa->id)->where('name', 'Administrador')->first()
                 ?->givePermissionTo(Permisos::todos());
+
+            // Rol nuevo: se crea si falta; si ya existe queda como el cliente lo haya ajustado.
+            if ($empresa->perfil === PerfilEmpresa::RESTAURANTE && ! Role::where('empresa_id', $empresa->id)->where('name', 'Cajera')->exists()) {
+                Role::create(['empresa_id' => $empresa->id, 'name' => 'Cajera', 'guard_name' => 'web'])
+                    ->givePermissionTo(RolesEmpresaService::PERMISOS_CAJERA);
+            }
         }
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();

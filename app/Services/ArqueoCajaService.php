@@ -6,12 +6,15 @@ namespace App\Services;
 
 use App\Enums\EstadoArqueoCaja;
 use App\Enums\EstadoVenta;
-use App\Enums\FormaPago;
 use App\Enums\FormaReembolso;
+use App\Enums\MotivoMovimientoCaja;
 use App\Enums\TipoPago;
 use App\Models\ArqueoCaja;
 use App\Models\Caja;
 use App\Models\Empresa;
+use App\Models\MovimientoCaja;
+use App\Models\User;
+use App\Support\Respaldo\OperacionesRespaldo;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -70,7 +73,7 @@ class ArqueoCajaService
             ]);
 
             // Sin internet en una PC de respaldo: el VPS abrirá la misma caja al subirse.
-            \App\Support\Respaldo\OperacionesRespaldo::anotar('abrir_caja', [
+            OperacionesRespaldo::anotar('abrir_caja', [
                 'arqueo_local_id' => $arqueo->id,
                 'fondo_inicial' => (string) $arqueo->fondo_inicial,
                 'user_id' => $userId,
@@ -95,12 +98,45 @@ class ArqueoCajaService
 
     /**
      * @param  array<int|string, int|string|null>|null  $conteoBilletes  denominación => cantidad. Si
-     *   viene, el efectivo contado es la suma del conteo (se ignora $efectivoContado).
+     *                                                                   viene, el efectivo contado es la suma del conteo (se ignora $efectivoContado).
      */
     public function cerrar(ArqueoCaja $arqueo, string $efectivoContado, ?string $notas, int $userId, bool $puedeCerrarAjena = false, ?array $conteoBilletes = null): ArqueoCaja
     {
+        [$conteo, $efectivoContado] = $this->validarCierre($arqueo, $efectivoContado, $userId, $puedeCerrarAjena, $conteoBilletes);
+
+        return DB::transaction(function () use ($arqueo, $efectivoContado, $notas, $conteo) {
+            // Bloquea el turno: nadie registra un movimiento mientras se cierra.
+            $actual = ArqueoCaja::whereKey($arqueo->id)->lockForUpdate()->first();
+
+            $r = $this->resumen($arqueo);
+            $efectivoContadoNormalizado = $this->aMoneda($efectivoContado);
+
+            $arqueo->update([
+                'total_ventas_efectivo' => $r['ventas_efectivo'],
+                'total_ventas_tarjeta' => $r['ventas_tarjeta'],
+                'total_ventas_transferencia' => $r['ventas_transferencia'],
+                'total_devoluciones_efectivo' => $r['devoluciones_efectivo'],
+                'total_entradas_efectivo' => $r['entradas'],
+                'total_salidas_efectivo' => $r['salidas'],
+                'efectivo_esperado' => $r['efectivo_esperado'],
+                'efectivo_contado' => $efectivoContadoNormalizado,
+                'conteo_billetes' => $conteo,
+                'diferencia' => $diferencia = bcsub($efectivoContadoNormalizado, $r['efectivo_esperado'], 2),
+                'primera_diferencia' => $actual?->primera_diferencia ?? $diferencia,
+                'notas' => $notas,
+                'cerrado_en' => now(),
+                'estado' => EstadoArqueoCaja::CERRADO,
+            ]);
+
+            return $arqueo->refresh();
+        });
+    }
+
+    /** @return array{0: array<string, int>|null, 1: string} conteo por billete y efectivo contado */
+    private function validarCierre(ArqueoCaja $arqueo, string $efectivoContado, int $userId, bool $puedeCerrarAjena, ?array $conteoBilletes): array
+    {
         // El cuadre necesita todas las ventas del turno, y las de antes del corte están en el VPS.
-        if (\App\Support\Respaldo\OperacionesRespaldo::activo()) {
+        if (OperacionesRespaldo::activo()) {
             throw new RuntimeException('Sin internet no se puede cerrar la caja: ciérrala cuando vuelva la conexión.');
         }
 
@@ -129,31 +165,56 @@ class ArqueoCajaService
             $efectivoContado = $suma;
         }
 
-        return DB::transaction(function () use ($arqueo, $efectivoContado, $notas, $conteo) {
-            // Bloquea el turno: nadie registra un movimiento mientras se cierra.
-            ArqueoCaja::whereKey($arqueo->id)->lockForUpdate()->first();
+        return [$conteo, $efectivoContado];
+    }
 
-            $r = $this->resumen($arqueo);
-            $efectivoContadoNormalizado = $this->aMoneda($efectivoContado);
+    /**
+     * Paso anterior al cierre: ya contó, y ahora ve lo que debería haber para contar otra vez si se
+     * equivocó. La diferencia del primer conteo queda guardada: contar «a la medida» deja huella.
+     *
+     * @return array{lineas: array<int, array{texto: string, monto: string}>, aparte: array<int, array{texto: string, monto: string}>, esperado: string, contado: string, diferencia: string}
+     */
+    public function revisarCierre(ArqueoCaja $arqueo, string $efectivoContado, int $userId, bool $puedeCerrarAjena = false, ?array $conteoBilletes = null, bool $anotar = true): array
+    {
+        [, $contado] = $this->validarCierre($arqueo, $efectivoContado, $userId, $puedeCerrarAjena, $conteoBilletes);
+        $contado = $this->aMoneda($contado);
+        $desglose = $this->desgloseCierre($arqueo);
+        $diferencia = bcsub($contado, $desglose['esperado'], 2);
 
-            $arqueo->update([
-                'total_ventas_efectivo' => $r['ventas_efectivo'],
-                'total_ventas_tarjeta' => $r['ventas_tarjeta'],
-                'total_ventas_transferencia' => $r['ventas_transferencia'],
-                'total_devoluciones_efectivo' => $r['devoluciones_efectivo'],
-                'total_entradas_efectivo' => $r['entradas'],
-                'total_salidas_efectivo' => $r['salidas'],
-                'efectivo_esperado' => $r['efectivo_esperado'],
-                'efectivo_contado' => $efectivoContadoNormalizado,
-                'conteo_billetes' => $conteo,
-                'diferencia' => bcsub($efectivoContadoNormalizado, $r['efectivo_esperado'], 2),
-                'notas' => $notas,
-                'cerrado_en' => now(),
-                'estado' => EstadoArqueoCaja::CERRADO,
-            ]);
+        if ($anotar) {
+            ArqueoCaja::whereKey($arqueo->id)->where('estado', EstadoArqueoCaja::ABIERTO)->whereNull('primera_diferencia')
+                ->update(['primera_diferencia' => $diferencia]);
+        }
 
-            return $arqueo->refresh();
-        });
+        return [...$desglose, 'contado' => $contado, 'diferencia' => $diferencia];
+    }
+
+    /**
+     * De dónde sale lo que debe haber en la gaveta, listo para mostrar.
+     *
+     * @return array{lineas: array<int, array{texto: string, monto: string}>, aparte: array<int, array{texto: string, monto: string}>, esperado: string}
+     */
+    public function desgloseCierre(ArqueoCaja $arqueo): array
+    {
+        $r = $this->resumen($arqueo);
+        $lineas = [
+            ['texto' => 'Monto de apertura', 'monto' => $this->aMoneda((string) $arqueo->fondo_inicial)],
+            ['texto' => 'Vendido en efectivo', 'monto' => bcsub($r['ventas_efectivo'], $r['vuelto'], 2)],
+        ];
+        foreach ([['Entradas de efectivo', $r['entradas'], false], ['Salidas de efectivo', $r['salidas'], true], ['Devoluciones en efectivo', $r['devoluciones_efectivo'], true]] as [$texto, $monto, $resta]) {
+            if (bccomp($monto, '0', 2) !== 0) {
+                $lineas[] = ['texto' => $texto, 'monto' => $resta ? bcsub('0', $monto, 2) : $monto];
+            }
+        }
+
+        $aparte = [];
+        foreach (['Vendido con tarjeta' => 'ventas_tarjeta', 'Vendido por transferencia' => 'ventas_transferencia', 'Vendido a crédito' => 'ventas_credito', 'Lo tiene el motorista' => 'efectivo_en_delivery'] as $texto => $clave) {
+            if (bccomp($r[$clave], '0', 2) !== 0) {
+                $aparte[] = ['texto' => $texto, 'monto' => $r[$clave]];
+            }
+        }
+
+        return ['lineas' => $lineas, 'aparte' => $aparte, 'esperado' => $r['efectivo_esperado']];
     }
 
     /**
@@ -264,9 +325,9 @@ class ArqueoCajaService
      * negativo y, si quien la registra no tiene caja.autorizar_salida, necesita el supervisor
      * que la autorizó con su PIN (ver AutorizacionSupervisorService).
      */
-    public function registrarMovimiento(ArqueoCaja $arqueo, Empresa $empresa, \App\Models\User $usuario, string $tipo, \App\Enums\MotivoMovimientoCaja $motivo, string $monto, string $concepto, ?\App\Models\User $autorizadoPor = null): \App\Models\MovimientoCaja
+    public function registrarMovimiento(ArqueoCaja $arqueo, Empresa $empresa, User $usuario, string $tipo, MotivoMovimientoCaja $motivo, string $monto, string $concepto, ?User $autorizadoPor = null): MovimientoCaja
     {
-        if (\App\Support\Respaldo\OperacionesRespaldo::activo()) {
+        if (OperacionesRespaldo::activo()) {
             throw new RuntimeException('Sin internet no se registran entradas ni salidas de caja: hazlo cuando vuelva la conexión.');
         }
 
@@ -278,7 +339,7 @@ class ArqueoCajaService
             throw new RuntimeException('Tipo de movimiento inválido.');
         }
 
-        if (! array_key_exists($motivo->value, \App\Enums\MotivoMovimientoCaja::opciones($tipo))) {
+        if (! array_key_exists($motivo->value, MotivoMovimientoCaja::opciones($tipo))) {
             throw new RuntimeException('Ese motivo no aplica a una '.$tipo.'.');
         }
 
@@ -314,7 +375,7 @@ class ArqueoCajaService
                 }
             }
 
-            return \App\Models\MovimientoCaja::create([
+            return MovimientoCaja::create([
                 'empresa_id' => $empresa->id,
                 'arqueo_caja_id' => $bloqueado->id,
                 'user_id' => $usuario->id,

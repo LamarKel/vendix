@@ -49,10 +49,17 @@ class ModulosEmpresaService
 
                 EmpresaModulo::updateOrCreate(
                     ['empresa_id' => $empresa->id, 'modulo' => $modulo],
-                    ['habilitado' => (bool) ($modulos[$modulo->value] ?? $modulo->habilitadoSinFila())],
+                    ['habilitado' => $this->valor($modulos, $modulo) && ($modulo->habilitadoSinFila() || isset($modulos[$modulo->value]))],
                 );
             }
         });
+    }
+
+    /** Lo enviado; si no vino, lo que diga el módulo del que hereda (o encendido). @param array<string, bool> $modulos */
+    private function valor(array $modulos, Modulo $modulo): bool
+    {
+        return (bool) ($modulos[$modulo->value]
+            ?? collect($modulo->heredaDe())->every(fn (Modulo $m) => $this->valor($modulos, $m)));
     }
 
     /**
@@ -67,12 +74,12 @@ class ModulosEmpresaService
     public function validarDependencias(array $modulos): void
     {
         foreach (Modulo::cases() as $modulo) {
-            if (! ($modulos[$modulo->value] ?? true)) {
+            if (! $this->valor($modulos, $modulo)) {
                 continue;
             }
 
             foreach ($modulo->dependeDe() as $requerido) {
-                if (! ($modulos[$requerido->value] ?? true)) {
+                if (! $this->valor($modulos, $requerido)) {
                     throw new DependenciaModuloException(
                         "No se puede desactivar «{$requerido->etiqueta()}»: «{$modulo->etiqueta()}» lo necesita para funcionar."
                     );

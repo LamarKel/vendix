@@ -6,13 +6,15 @@ namespace App\Enums;
  * Catálogo de módulos funcionales que una empresa puede habilitar o deshabilitar (T4). Cada caso
  * corresponde a un Resource o Page real de Filament — no incluye Configuración/Empresa, Usuarios
  * ni Roles porque esos SIEMPRE deben estar disponibles (sin ellos la empresa se queda sin forma
- * de administrarse), así que nunca pasan por RestringidoPorModulo. Tampoco incluye Reportes (son
- * rutas planas fuera del panel de Filament, no un Resource/Page con canAccess()) ni un "ECF
+ * de administrarse), así que nunca pasan por RestringidoPorModulo. Tampoco incluye un "ECF
  * monitoreo" separado (el estado fiscal de una venta se ve dentro de VENTAS_LISTADO, no en una
  * pantalla propia).
  */
 enum Modulo: string
 {
+    case ESCRITORIO = 'escritorio';
+    case REPORTES = 'reportes';
+
     case MAESTROS_CLIENTES = 'maestros_clientes';
     case MAESTROS_PROVEEDORES = 'maestros_proveedores';
     case MAESTROS_PRODUCTOS = 'maestros_productos';
@@ -23,7 +25,10 @@ enum Modulo: string
 
     case COTIZACIONES = 'cotizaciones';
 
+    /** Pantalla Facturación. Caja y POS táctil se apagan aparte (ver heredaDe()). */
     case VENTAS_POS = 'ventas_pos';
+    case VENTAS_CAJA = 'ventas_caja';
+    case VENTAS_POS_TACTIL = 'ventas_pos_tactil';
     case VENTAS_LISTADO = 'ventas_listado';
     case VENTAS_ARQUEO_CAJA = 'ventas_arqueo_caja';
     case VENTAS_CAJAS = 'ventas_cajas';
@@ -63,10 +68,14 @@ enum Modulo: string
             self::MAESTROS_PROMOCIONES => 'Promociones',
             self::MAESTROS_LISTAS_PRECIO => 'Listas de Precio',
             self::COTIZACIONES => 'Cotizaciones',
-            self::VENTAS_POS => 'Punto de Venta',
+            self::ESCRITORIO => 'Escritorio (resumen del negocio)',
+            self::REPORTES => 'Reportes',
+            self::VENTAS_POS => 'Facturación',
+            self::VENTAS_CAJA => 'Caja',
+            self::VENTAS_POS_TACTIL => 'POS táctil',
             self::VENTAS_LISTADO => 'Ventas',
             self::VENTAS_ARQUEO_CAJA => 'Arqueos de Caja',
-            self::VENTAS_CAJAS => 'Cajas registradoras (POS táctil y display)',
+            self::VENTAS_CAJAS => 'Cajas registradoras (configuración)',
             self::VENTAS_PEDIDOS => 'Pedidos a caja (vendedor de piso)',
             self::VENTAS_DELIVERY => 'Delivery (motoristas)',
             self::VENTAS_DESPACHOS => 'Despachos y conduces (entregas por partes)',
@@ -99,7 +108,9 @@ enum Modulo: string
 
             self::COTIZACIONES => 'Comercial',
 
-            self::VENTAS_POS, self::VENTAS_LISTADO, self::VENTAS_ARQUEO_CAJA,
+            self::ESCRITORIO, self::REPORTES => 'General',
+
+            self::VENTAS_POS, self::VENTAS_CAJA, self::VENTAS_POS_TACTIL, self::VENTAS_LISTADO, self::VENTAS_ARQUEO_CAJA,
             self::VENTAS_CAJAS, self::VENTAS_PEDIDOS, self::VENTAS_DELIVERY, self::VENTAS_DESPACHOS => 'Ventas',
 
             self::RESTAURANTE, self::RESTAURANTE_INGREDIENTES => 'Restaurante',
@@ -137,10 +148,27 @@ enum Modulo: string
         return $this !== self::RESTAURANTE_INGREDIENTES;
     }
 
+    /**
+     * Módulos que antes gobernaban esta pantalla: si la empresa no tiene fila del nuevo, vale lo que
+     * tengan estos (una empresa con el Punto de Venta apagado no debe ver aparecer Caja).
+     *
+     * @return array<Modulo>
+     */
+    public function heredaDe(): array
+    {
+        return match ($this) {
+            self::VENTAS_CAJA => [self::VENTAS_POS],
+            self::VENTAS_POS_TACTIL => [self::VENTAS_POS, self::VENTAS_CAJAS],
+            default => [],
+        };
+    }
+
     /** Aclaración bajo el interruptor en Empresas → Módulos. */
     public function ayuda(): ?string
     {
         return match ($this) {
+            self::ESCRITORIO => 'Apagado, al entrar se abre directo la primera pantalla de cada usuario.',
+            self::VENTAS_ARQUEO_CAJA => 'Historial de cierres de caja, para el dueño o el supervisor.',
             self::RESTAURANTE => 'Mesas, comandas, extras y combos.',
             self::RESTAURANTE_INGREDIENTES => 'Recetas por plato: al vender rebaja los ingredientes. Necesita el módulo de mesas.',
             default => null,
@@ -157,7 +185,7 @@ enum Modulo: string
     public function dependeDe(): array
     {
         return match ($this) {
-            self::VENTAS_POS => [self::MAESTROS_PRODUCTOS],
+            self::VENTAS_POS, self::VENTAS_CAJA, self::VENTAS_POS_TACTIL => [self::MAESTROS_PRODUCTOS],
             self::RESTAURANTE => [self::MAESTROS_PRODUCTOS],
             self::DEVOLUCIONES => [self::COMPRAS],
             self::CUENTAS_POR_COBRAR => [self::VENTAS_LISTADO],

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Reportes;
 
 use App\Filament\Clusters\Reportes;
+use App\Filament\Concerns\ExigeModuloReportes;
 use Filament\Actions\Action;
 use Filament\Actions\ExportAction;
 use Filament\Actions\Exports\Exporter;
@@ -20,6 +21,7 @@ use UnitEnum;
 
 abstract class ReportePage extends Page implements HasTable
 {
+    use ExigeModuloReportes;
     use InteractsWithTable;
 
     protected static ?string $cluster = Reportes::class;

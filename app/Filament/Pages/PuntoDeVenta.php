@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Enums\EstadoCotizacion;
+use App\Enums\EstadoDespacho;
 use App\Enums\FormaPago;
 use App\Enums\ModoImpresionPos;
 use App\Enums\Modulo;
@@ -12,26 +14,36 @@ use App\Enums\OrigenVenta;
 use App\Enums\TipoComprobante;
 use App\Enums\TipoPago;
 use App\Enums\TipoVenta;
-use Illuminate\Support\Facades\DB;
 use App\Exceptions\VentaInvalidaException;
+use App\Filament\Concerns\RegistraMovimientosDeCaja;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Models\ArqueoCaja;
+use App\Models\Caja;
 use App\Models\Cliente;
+use App\Models\Cotizacion;
 use App\Models\Descuento;
 use App\Models\Empresa;
+use App\Models\Localidad;
+use App\Models\PedidoVenta;
 use App\Models\Producto;
 use App\Models\ProductoPresentacion;
 use App\Models\Promocion;
+use App\Models\StockLocalidad;
+use App\Models\TurnoDelivery;
 use App\Models\Venta;
 use App\Services\ArqueoCajaService;
+use App\Services\AutorizacionSupervisorService;
+use App\Services\DeliveryService;
 use App\Services\Dgii\ConsultaContribuyenteService;
 use App\Services\Impresion\ImpresionService;
+use App\Services\LocalidadService;
 use App\Services\PedidoVentaService;
 use App\Services\PromocionService;
 use App\Services\SaldoFavorService;
 use App\Services\SecuenciaNcfService;
 use App\Services\VentaService;
 use App\Support\MensajeError;
+use App\Support\Respaldo\OperacionesRespaldo;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -40,7 +52,9 @@ use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use RuntimeException;
 
 class PuntoDeVenta extends Page
@@ -55,6 +69,7 @@ class PuntoDeVenta extends Page
     /** Límite práctico para campos de monto de pago: cabe holgado en decimal(14,2). */
     public const MAX_MONTO_PAGO = '99999999.99';
 
+    use RegistraMovimientosDeCaja;
     use RestringidoPorModulo;
 
     protected string $view = 'filament.pages.punto-de-venta';
@@ -120,7 +135,7 @@ class PuntoDeVenta extends Page
      * pedido viene de una cotización define los precios (ver preciosDeCotizacion()). Al cobrar,
      * PedidoVentaService vuelve a comprobar que sea de esta empresa y siga pendiente.
      */
-    #[\Livewire\Attributes\Locked]
+    #[Locked]
     public ?int $pedidoId = null;
 
     /** Texto informativo del pedido cargado ("P-0015 — Juan Pérez"). */
@@ -130,10 +145,10 @@ class PuntoDeVenta extends Page
      * Cotización halada en caja. #[Locked]: define precios y descuento (preciosDeCotizacion()),
      * así que solo la fija cargarCotizacion().
      */
-    #[\Livewire\Attributes\Locked]
+    #[Locked]
     public ?int $cotizacionId = null;
 
-    #[\Livewire\Attributes\Locked]
+    #[Locked]
     public string $cotizacionEtiqueta = '';
 
     public string $busquedaCotizacion = '';
@@ -160,10 +175,10 @@ class PuntoDeVenta extends Page
      * Supervisor que autorizó el descuento elegido (con su PIN). #[Locked]: el navegador no puede
      * escribirlo; solo autorizarDescuento() lo fija y cualquier cambio de descuento lo borra.
      */
-    #[\Livewire\Attributes\Locked]
+    #[Locked]
     public ?int $descuentoAutorizadoPor = null;
 
-    #[\Livewire\Attributes\Locked]
+    #[Locked]
     public string $descuentoAutorizadoNombre = '';
 
     public static function modulo(): Modulo
@@ -767,21 +782,21 @@ class PuntoDeVenta extends Page
     public function puedeMandarADespacho(): bool
     {
         // Sin internet (PC de respaldo) solo se vende y se cobra.
-        return ! \App\Support\Respaldo\OperacionesRespaldo::activo()
-            && (bool) $this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DESPACHOS);
+        return ! OperacionesRespaldo::activo()
+            && (bool) $this->empresa()->tieneModulo(Modulo::VENTAS_DESPACHOS);
     }
 
     public function puedeHacerDelivery(): bool
     {
-        return ! \App\Support\Respaldo\OperacionesRespaldo::activo()
-            && (bool) ($this->empresa()->tieneModulo(\App\Enums\Modulo::VENTAS_DELIVERY))
+        return ! OperacionesRespaldo::activo()
+            && (bool) ($this->empresa()->tieneModulo(Modulo::VENTAS_DELIVERY))
             && (auth()->user()?->can('delivery.asignar') ?? false);
     }
 
-    /** @return \Illuminate\Support\Collection<int, \App\Models\TurnoDelivery> */
-    public function turnosDeliveryAbiertos(): \Illuminate\Support\Collection
+    /** @return Collection<int, TurnoDelivery> */
+    public function turnosDeliveryAbiertos(): Collection
     {
-        return once(fn () => \App\Models\TurnoDelivery::query()
+        return once(fn () => TurnoDelivery::query()
             ->where('empresa_id', $this->empresaId())
             ->where('estado', 'abierto')
             ->with('motorista:id,name')
@@ -806,7 +821,7 @@ class PuntoDeVenta extends Page
         }
 
         if ($eraDelivery && ! $this->esDelivery) {
-            $envioId = app(\App\Services\DeliveryService::class)->productoEnvio($this->empresa())->id;
+            $envioId = app(DeliveryService::class)->productoEnvio($this->empresa())->id;
             $this->carrito = array_values(array_filter($this->carrito, fn (array $l) => (int) $l['producto_id'] !== $envioId));
             $this->recalcularTotales();
         }
@@ -844,7 +859,7 @@ class PuntoDeVenta extends Page
         }
 
         // El cargo por envío entra como una línea más (producto de servicio "ENVIO").
-        $envio = app(\App\Services\DeliveryService::class)->productoEnvio($this->empresa());
+        $envio = app(DeliveryService::class)->productoEnvio($this->empresa());
         if (! collect($this->carrito)->contains(fn (array $l) => (int) $l['producto_id'] === $envio->id)) {
             $this->agregarProducto($envio->id);
         }
@@ -1219,14 +1234,14 @@ class PuntoDeVenta extends Page
                 $empresaId = $this->empresaId();
                 $registrarSolo = $registrar;
                 $registrar = fn (): Venta => DB::transaction(function () use ($registrarSolo, $cotizacionId, $empresaId) {
-                    $cotizacion = \App\Models\Cotizacion::where('empresa_id', $empresaId)->lockForUpdate()->find($cotizacionId);
+                    $cotizacion = Cotizacion::where('empresa_id', $empresaId)->lockForUpdate()->find($cotizacionId);
 
                     if ($cotizacion === null || ! $cotizacion->sePuedeCobrar()) {
-                        throw new \RuntimeException('La cotización ya no está vigente (vencida, anulada o ya facturada). Vuelve a cotizar.');
+                        throw new RuntimeException('La cotización ya no está vigente (vencida, anulada o ya facturada). Vuelve a cotizar.');
                     }
 
                     $venta = $registrarSolo();
-                    $cotizacion->update(['estado' => \App\Enums\EstadoCotizacion::FACTURADA, 'venta_id' => $venta->id]);
+                    $cotizacion->update(['estado' => EstadoCotizacion::FACTURADA, 'venta_id' => $venta->id]);
 
                     return $venta;
                 });
@@ -1245,7 +1260,7 @@ class PuntoDeVenta extends Page
                 $registrarSinDelivery = $registrar;
                 $registrar = fn (): Venta => DB::transaction(function () use ($registrarSinDelivery, $datosDelivery, $empresaDelivery) {
                     $venta = $registrarSinDelivery();
-                    app(\App\Services\DeliveryService::class)->asignar($empresaDelivery, $venta, $datosDelivery);
+                    app(DeliveryService::class)->asignar($empresaDelivery, $venta, $datosDelivery);
 
                     return $venta;
                 });
@@ -1256,7 +1271,7 @@ class PuntoDeVenta extends Page
                 $registrarSinDespacho = $registrar;
                 $registrar = fn (): Venta => DB::transaction(function () use ($registrarSinDespacho) {
                     $venta = $registrarSinDespacho();
-                    $venta->update(['estado_despacho' => \App\Enums\EstadoDespacho::PENDIENTE]);
+                    $venta->update(['estado_despacho' => EstadoDespacho::PENDIENTE]);
 
                     return $venta;
                 });
@@ -1583,9 +1598,9 @@ class PuntoDeVenta extends Page
         }
 
         try {
-            $supervisor = app(\App\Services\AutorizacionSupervisorService::class)
+            $supervisor = app(AutorizacionSupervisorService::class)
                 ->autorizar($this->empresa(), auth()->user(), $pin, 'ventas.autorizar_descuento');
-        } catch (\RuntimeException $e) {
+        } catch (RuntimeException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
 
             return;
@@ -1680,7 +1695,7 @@ class PuntoDeVenta extends Page
             return [];
         }
 
-        $cotizacion = \App\Models\Cotizacion::query()
+        $cotizacion = Cotizacion::query()
             ->where('empresa_id', $this->empresaId())
             ->with('detalles')
             ->find($this->cotizacionId);
@@ -1774,19 +1789,19 @@ class PuntoDeVenta extends Page
     /** @var array<int, float> existencia en la localidad de venta, por producto (cache de la petición) */
     protected array $cacheStockVenta = [];
 
-    protected ?\App\Models\Localidad $cacheLocalidadVenta = null;
+    protected ?Localidad $cacheLocalidadVenta = null;
 
     /** Caja con la que se vende (el POS táctil usa la caja elegida). */
-    protected function cajaParaSucursal(): ?\App\Models\Caja
+    protected function cajaParaSucursal(): ?Caja
     {
         return $this->arqueoAbierto()?->caja;
     }
 
     /** Localidad de la que descuenta este POS: la de venta de la sucursal de la caja o del usuario. */
-    public function localidadVenta(): \App\Models\Localidad
+    public function localidadVenta(): Localidad
     {
-        return $this->cacheLocalidadVenta ??= app(\App\Services\LocalidadService::class)->localidadDeVenta(
-            app(\App\Services\LocalidadService::class)->sucursalDe($this->empresa(), auth()->user(), $this->cajaParaSucursal())
+        return $this->cacheLocalidadVenta ??= app(LocalidadService::class)->localidadDeVenta(
+            app(LocalidadService::class)->sucursalDe($this->empresa(), auth()->user(), $this->cajaParaSucursal())
         );
     }
 
@@ -1794,7 +1809,7 @@ class PuntoDeVenta extends Page
     public function stockEnVenta(int $productoId): float
     {
         if (! array_key_exists($productoId, $this->cacheStockVenta)) {
-            $this->cacheStockVenta[$productoId] = (float) (\App\Models\StockLocalidad::query()
+            $this->cacheStockVenta[$productoId] = (float) (StockLocalidad::query()
                 ->where('empresa_id', $this->empresaId())
                 ->where('localidad_id', $this->localidadVenta()->id)
                 ->where('producto_id', $productoId)
@@ -1822,7 +1837,7 @@ class PuntoDeVenta extends Page
             && ($usuario->can('pedidos.cobrar') || static::puedeAccederPorPermiso());
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, \App\Models\PedidoVenta> */
+    /** @return \Illuminate\Database\Eloquent\Collection<int, PedidoVenta> */
     public function pedidosPendientes(): \Illuminate\Database\Eloquent\Collection
     {
         if (! $this->puedeCobrarPedidos()) {
@@ -1900,7 +1915,7 @@ class PuntoDeVenta extends Page
 
     /** Suelta el pedido cargado sin cobrarlo: vuelve a quedar pendiente para otra caja. */
     /** Cotizaciones abiertas que coinciden con lo escrito (número o nombre del cliente). */
-    public function cotizacionesBuscadas(): \Illuminate\Support\Collection
+    public function cotizacionesBuscadas(): Collection
     {
         $texto = trim($this->busquedaCotizacion);
 
@@ -1911,9 +1926,9 @@ class PuntoDeVenta extends Page
         $numero = preg_replace('/\D/', '', $texto);
         $like = '%'.addcslashes($texto, '%_\\').'%';
 
-        return \App\Models\Cotizacion::query()
+        return Cotizacion::query()
             ->where('empresa_id', $this->empresaId())
-            ->whereIn('estado', collect(\App\Enums\EstadoCotizacion::cases())->filter->abierta()->map->value->all())
+            ->whereIn('estado', collect(EstadoCotizacion::cases())->filter->abierta()->map->value->all())
             ->whereNull('venta_id')
             ->where(function ($q) use ($like, $numero) {
                 $q->where('numero', 'ilike', $like)
@@ -1934,7 +1949,7 @@ class PuntoDeVenta extends Page
      */
     public function cargarCotizacion(int $cotizacionId): void
     {
-        $cotizacion = \App\Models\Cotizacion::query()
+        $cotizacion = Cotizacion::query()
             ->where('empresa_id', $this->empresaId())
             ->with(['detalles.producto', 'cliente', 'descuentoGeneral'])
             ->find($cotizacionId);
@@ -2000,94 +2015,6 @@ class PuntoDeVenta extends Page
         if (count($this->carrito) < $cotizacion->detalles->count()) {
             Notification::make()->title('Algunos productos de la cotización ya no están activos y no se cargaron.')->warning()->send();
         }
-    }
-
-    /**
-     * Entrada o salida de efectivo de la gaveta (gasto, pago a suplidor, retiro, cambio...). Las
-     * salidas piden el PIN de un supervisor salvo que el usuario pueda autorizarlas.
-     */
-    public function movimientoCajaAction(): Action
-    {
-        return Action::make('movimientoCaja')
-            ->label('Efectivo')
-            ->tooltip('Entrada o salida de efectivo')
-            ->size('sm')
-            ->color('gray')
-            ->icon(Heroicon::OutlinedBanknotes)
-            ->color('gray')
-            ->visible(fn () => $this->arqueoAbierto() !== null && (bool) auth()->user()?->can('caja.movimientos'))
-            ->modalHeading('Entrada o salida de efectivo')
-            ->modalDescription(fn () => 'Debería haber en la caja: RD$ '.number_format((float) app(\App\Services\ArqueoCajaService::class)->resumen($this->arqueoAbierto())['efectivo_esperado'], 2))
-            ->modalWidth('lg')
-            ->modalSubmitActionLabel('Registrar')
-            ->schema([
-                \Filament\Forms\Components\ToggleButtons::make('tipo')
-                    ->label('Tipo')
-                    ->options(['salida' => 'Sale dinero', 'entrada' => 'Entra dinero'])
-                    ->colors(['salida' => 'danger', 'entrada' => 'success'])
-                    ->icons(['salida' => Heroicon::OutlinedArrowUpCircle, 'entrada' => Heroicon::OutlinedArrowDownCircle])
-                    ->default('salida')
-                    ->inline()
-                    ->live()
-                    ->afterStateUpdated(fn (callable $set) => $set('motivo', null))
-                    ->required(),
-                \Filament\Forms\Components\Select::make('motivo')
-                    ->label('Motivo')
-                    ->options(fn (callable $get) => \App\Enums\MotivoMovimientoCaja::opciones($get('tipo') ?? 'salida'))
-                    ->required(),
-                \Filament\Forms\Components\TextInput::make('monto')
-                    ->label('Monto')
-                    ->prefix('RD$')
-                    ->numeric()
-                    ->minValue(0.01)
-                    ->maxValue(9999999)
-                    ->required(),
-                \Filament\Forms\Components\TextInput::make('concepto')
-                    ->label('Concepto')
-                    ->placeholder('Ej.: Pago de agua al camión, factura #123')
-                    ->maxLength(255)
-                    ->required(),
-                \Filament\Forms\Components\TextInput::make('pin')
-                    ->label('PIN del supervisor')
-                    ->password()
-                    ->revealable(false)
-                    ->extraInputAttributes(['inputmode' => 'numeric', 'autocomplete' => 'off'])
-                    ->visible(fn (callable $get) => $get('tipo') === 'salida' && ! auth()->user()?->can('caja.autorizar_salida'))
-                    ->required(fn (callable $get) => $get('tipo') === 'salida' && ! auth()->user()?->can('caja.autorizar_salida')),
-            ])
-            ->action(function (array $data, Action $action) {
-                $usuario = auth()->user();
-
-                try {
-                    $autorizador = null;
-                    if ($data['tipo'] === 'salida' && ! $usuario->can('caja.autorizar_salida')) {
-                        $autorizador = app(\App\Services\AutorizacionSupervisorService::class)
-                            ->autorizar($this->empresa(), $usuario, (string) ($data['pin'] ?? ''), 'caja.autorizar_salida');
-                    }
-
-                    $mov = app(\App\Services\ArqueoCajaService::class)->registrarMovimiento(
-                        $this->arqueoAbierto(),
-                        $this->empresa(),
-                        $usuario,
-                        $data['tipo'],
-                        \App\Enums\MotivoMovimientoCaja::from($data['motivo']),
-                        (string) $data['monto'],
-                        (string) $data['concepto'],
-                        $autorizador,
-                    );
-                } catch (\Throwable $e) {
-                    Notification::make()->title(MensajeError::para($e))->danger()->send();
-                    $action->halt();
-
-                    return;
-                }
-
-                Notification::make()
-                    ->title(($mov->esSalida() ? 'Salida' : 'Entrada').' de RD$ '.number_format((float) $mov->monto, 2).' registrada')
-                    ->body($mov->motivo->etiqueta().' · '.$mov->concepto)
-                    ->success()
-                    ->send();
-            });
     }
 
     public function soltarPedido(): void

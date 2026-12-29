@@ -6,7 +6,6 @@ use App\Enums\Modulo;
 use App\Exceptions\DependenciaModuloException;
 use App\Filament\Resources\EmpresaResource;
 use App\Models\Empresa;
-use App\Models\EmpresaModulo;
 use App\Services\ModulosEmpresaService;
 use App\Support\MensajeError;
 use Filament\Notifications\Notification;
@@ -23,10 +22,8 @@ class EditEmpresa extends EditRecord
         /** @var Empresa $record */
         $record = $this->record;
 
-        $habilitados = $record->modulos()->get()->keyBy(fn (EmpresaModulo $m) => $m->modulo->value);
-
         foreach (Modulo::cases() as $modulo) {
-            $data['modulos'][$modulo->value] = $habilitados->get($modulo->value)?->habilitado ?? $modulo->habilitadoSinFila();
+            $data['modulos'][$modulo->value] = $record->moduloEncendido($modulo);
         }
 
         return $data;

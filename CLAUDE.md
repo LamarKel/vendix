@@ -37,6 +37,15 @@ la base de datos si los encuentra, para que no queden huérfanos.
 - `User::canAccessPanel()` exige tener al menos un rol.
 - El login de Filament trae rate limiting nativo (5 intentos antes de bloqueo temporal).
 
+### Qué pantallas ve cada empresa
+
+Empresas → Módulos (super-admin). Escritorio, Reportes, Facturación (`VENTAS_POS`), Caja, POS táctil y Cajas registradoras
+se apagan por separado. Un módulo nuevo que divide uno viejo declara `Modulo::heredaDe()`: sin fila propia vale lo que tenga
+el viejo. «Dejar solo lo de este tipo de negocio» pone los de `PerfilEmpresa::modulosPorDefecto()` (hay que guardar).
+`App\Support\PantallaInicial` decide a dónde entra cada uno: quien usa Mesas sin `mesas.administrar` (roles Cajera y Mesero) va
+directo a Mesas y no ve escritorio; con el Escritorio apagado se entra a la primera pantalla del menú. Todo reporte usa
+`ExigeModuloReportes`.
+
 ### Hardening para producción
 
 - `APP_DEBUG=false` y `APP_ENV=production` en el `.env` de producción — nunca exponer trazas de
@@ -216,7 +225,9 @@ entradas − salidas. `registrarMovimiento()` (tabla `movimientos_caja`, motivos
 (bloquea el arqueo), una salida no deja la gaveta en negativo y sin `caja.autorizar_salida` exige el
 PIN de un supervisor (queda en `autorizado_por`). Acción `movimientoCaja` en los tres POS
 (`caja.movimientos`). Al cerrar se puede contar billete por billete (`DENOMINACIONES`, se guarda en
-`conteo_billetes`); el PDF del arqueo es el Z (cerrado) o el corte X (abierto).
+`conteo_billetes`). Se cierra en dos pasos: cuenta y luego ve apertura, vendido y lo que debe haber
+(`revisarCierre()` / `desgloseCierre()`, vista `filament/arqueo/revision`), y puede contar otra vez; la diferencia del primer
+conteo queda en `primera_diferencia` y la ve el dueño en el arqueo. El PDF del arqueo es el Z (cerrado) o el corte X (abierto).
 
 ### Delivery (colmado/minimarket)
 
@@ -262,12 +273,14 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
   Envío 0 = línea que no va a cocina (cargo `ENVIO` del delivery).
 - Tablet: el cobro es una pantalla propia (`partials/mesas-cobro.blade.php`, `cobroMesa()` en `mesas.blade.php`) con números en
   pantalla, porque el teclado de Android tapa media tablet acostada. Un monto nuevo ahí va con esas teclas, no con un `input`.
+- Caja del turno en Mesas (botón «Caja», `partials/mesas-caja`): abrir, entradas/salidas y cerrar la propia, sin salir de ahí.
+  Rol Cajera (`RolesEmpresaService::PERMISOS_CAJERA`): `erp:sincronizar-permisos` lo crea si falta, sin pisarlo.
 - `cobrar()` exige caja abierta, envía lo pendiente, registra la venta (`OrigenVenta::RESTAURANTE`) y
   liga el delivery al motorista en la misma transacción. Efectivo, tarjeta y vuelto los valida el service.
 - Papeles: `App\Support\DocumentoComanda` (cocina, anulación, cuenta) es la única fuente para térmica
   (`ImpresionComandaService`) y navegador (`route('comandas.imprimir')`). Sin impresora con módulo
   Cocina, la comanda sale por la de Facturación.
-- Permisos: `comandas.tomar`, `comandas.cobrar`, `comandas.anular`, `mesas.administrar`. Rol Mesero solo
+- Permisos: `comandas.tomar`, `comandas.cobrar`, `comandas.anular`, `mesas.administrar`. Roles Mesero y Cajera solo
   en empresas con perfil restaurante. Demo: `RestauranteDemoSeeder` (`demo-restaurante`).
 - Extras (`GrupoExtra` → `OpcionExtra`, Restaurante → Extras; `minimo`/`maximo` por grupo): `ExtrasService::resolver()`
   valida lo tocado y devuelve la copia que se guarda en `comanda_detalles.extras`; el precio va sumado en

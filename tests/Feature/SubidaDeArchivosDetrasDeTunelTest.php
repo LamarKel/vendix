@@ -38,6 +38,12 @@ class SubidaDeArchivosDetrasDeTunelTest extends TestCase
         $this->subir('172.18.0.1')->assertOk();
     }
 
+    public function test_las_fotos_no_dependen_de_la_direccion_por_la_que_se_entra(): void
+    {
+        // Con el dominio de APP_URL, por el túnel o por la IP la foto se quedaba en "Esperando tamaño".
+        $this->assertSame('/storage/productos/a.jpg', Storage::disk('public')->url('productos/a.jpg'));
+    }
+
     public function test_no_se_cree_la_cabecera_de_alguien_que_llega_directo_de_internet(): void
     {
         $this->subir('200.9.9.9')->assertUnauthorized();

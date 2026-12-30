@@ -13,6 +13,7 @@ use App\Filament\Concerns\RegistraMovimientosDeCaja;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Models\AreaRestaurante;
 use App\Models\ArqueoCaja;
+use App\Models\Caja as CajaRegistradora;
 use App\Models\Categoria;
 use App\Models\Cliente;
 use App\Models\Comanda;
@@ -674,8 +675,14 @@ class Mesas extends Page
         $this->revision = null;
     }
 
-    /** @param mixed $fondo viene del navegador */
-    public function abrirCaja($fondo): void
+    /** @return Collection<int, CajaRegistradora> */
+    public function cajasRegistradoras(): Collection
+    {
+        return app(ArqueoCajaService::class)->cajasRegistradoras($this->empresa());
+    }
+
+    /** El turno siempre queda en una caja registradora. @param mixed $fondo y $cajaId vienen del navegador */
+    public function abrirCaja($fondo, $cajaId = null): void
     {
         if (! $this->puede('comandas.cobrar')) {
             return;
@@ -685,7 +692,9 @@ class Mesas extends Page
             if (! is_numeric($fondo) || (float) $fondo < 0 || (float) $fondo > 999999) {
                 throw new RuntimeException('Escribe el fondo con el que abres la caja.');
             }
-            app(ArqueoCajaService::class)->abrir((string) $fondo, (int) auth()->id(), $this->empresa());
+            $servicio = app(ArqueoCajaService::class);
+            $caja = $servicio->cajaParaAbrir($this->empresa(), is_numeric($cajaId) ? (int) $cajaId : null);
+            $servicio->abrir((string) $fondo, (int) auth()->id(), $this->empresa(), $caja);
         } catch (Throwable $e) {
             Notification::make()->title(MensajeError::para($e))->danger()->send();
 
@@ -694,7 +703,7 @@ class Mesas extends Page
 
         $this->viendoCaja = false;
         $this->abrirCobro();
-        Notification::make()->title('Caja abierta')->success()->send();
+        Notification::make()->title("Turno abierto en {$caja->nombre}")->success()->send();
     }
 
     /** Cuentas sin cobrar, para avisar antes de cerrar la caja. */

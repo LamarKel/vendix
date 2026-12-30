@@ -242,10 +242,10 @@
 
     // Caja del turno: fondo al abrir, conteo de billetes (o solo el total) al cerrar.
     window.cajaMesa ??= (d) => ({
-      vista: d.abierta ? 'menu' : 'abrir', fondo: '', porBillete: true, billete: d.billetes[0], cuenta: {}, total: '', enviando: false,
+      vista: d.abierta ? 'menu' : 'abrir', fondo: '', porBillete: true, billete: d.billetes[0], cuenta: {}, total: '', enviando: false, registradora: d.registradora ?? null,
       dinero(v) { return 'RD$ ' + (parseFloat(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
       get contado() { return this.porBillete ? d.billetes.reduce((s, b) => s + b * (parseInt(this.cuenta[b]) || 0), 0) : (parseFloat(this.total) || 0); },
-      get listo() { return this.vista === 'abrir' || (this.porBillete ? Object.values(this.cuenta).some((v) => v !== '') : this.total !== ''); },
+      get listo() { return this.vista === 'abrir' ? ! (d.elegir && ! this.registradora) : (this.porBillete ? Object.values(this.cuenta).some((v) => v !== '') : this.total !== ''); },
       siguiente() { this.billete = d.billetes[(d.billetes.indexOf(this.billete) + 1) % d.billetes.length]; },
       tecla(t) {
         const entero = this.vista === 'cerrar' && this.porBillete;
@@ -265,7 +265,7 @@
         this.enviando = true;
         const contado = [this.porBillete ? this.cuenta : {}, this.porBillete ? null : this.total];
         try {
-          if (this.vista === 'abrir') await this.$wire.abrirCaja(this.fondo || '0');
+          if (this.vista === 'abrir') await this.$wire.abrirCaja(this.fondo || '0', this.registradora);
           else if (this.vista === 'cerrar') { if (await this.$wire.revisarCierre(...contado)) this.vista = 'revisar'; }
           else await this.$wire.cerrarCaja(...contado);
         }

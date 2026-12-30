@@ -54,7 +54,7 @@ class CajaResource extends Resource
         return $schema->components([
             TextInput::make('nombre')
                 ->label('Nombre')
-                ->helperText('Ej. "Caja 1", "Caja Express". Es lo que elige el cajero al entrar al POS táctil.')
+                ->helperText('Ej. "Caja 1", "Caja Express". Es la que elige el cajero al abrir su turno en Mesas o en el POS táctil.')
                 ->required()
                 ->maxLength(50)
                 ->unique(ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))

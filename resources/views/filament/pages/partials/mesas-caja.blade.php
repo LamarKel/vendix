@@ -1,12 +1,13 @@
 {{-- Caja del turno sin salir de Mesas: abrir con el fondo, mover efectivo y cerrar. Primero cuenta y después ve lo que debe haber, para contar otra vez si no cuadra. --}}
-@php $abierta = $this->arqueoAbierto(); $sinCobrar = $abierta ? $this->cuentasAbiertas() : 0; @endphp
+@php $abierta = $this->arqueoAbierto(); $sinCobrar = $abierta ? $this->cuentasAbiertas() : 0;
+  $registradoras = $abierta ? collect() : $this->cajasRegistradoras(); $libres = $registradoras->filter(fn ($c) => $c->arqueos->isEmpty()); @endphp
 <div class="ms-elige" role="dialog" aria-modal="true" aria-label="Caja" wire:key="caja-{{ $abierta?->id ?? 'cerrada' }}"
-  x-data="cajaMesa({ abierta: @js($abierta !== null), billetes: @js(\App\Services\ArqueoCajaService::DENOMINACIONES) })"
+  x-data="cajaMesa({ abierta: @js($abierta !== null), billetes: @js(\App\Services\ArqueoCajaService::DENOMINACIONES), elegir: @js($registradoras->count() > 1), registradora: @js($libres->count() === 1 ? $libres->first()->id : null) })"
   x-on:keydown.window="teclado($event)" x-on:keydown.escape.window="if (! document.querySelector('.fi-modal-open')) $wire.set('viendoCaja', false)">
   @if ($abierta)
     <div class="ms-hoja" style="width:min(400px,100%)" x-show="vista === 'menu'">
       <div class="ms-cab ms-fila">
-        <h2 style="font-family:Manrope,Inter,sans-serif;font-size:1.15rem;font-weight:700">Caja</h2>
+        <h2 style="font-family:Manrope,Inter,sans-serif;font-size:1.15rem;font-weight:700">{{ $abierta->caja?->nombre ?? 'Caja' }}</h2>
         <button type="button" class="ms-btn ms-ico" style="border:0" wire:click="$set('viendoCaja', false)" aria-label="Cerrar ventana"><x-filament::icon icon="heroicon-o-x-mark" /></button>
       </div>
       <div style="display:grid;gap:.6rem;padding:1rem">
@@ -45,6 +46,17 @@
         </div>
         <p class="ms-gris" x-show="! porBillete">Cuenta todo el efectivo de la gaveta y escribe el total.</p>
       @else
+        @if ($registradoras->count() > 1)
+          <div class="ms-ops" role="radiogroup" aria-label="Caja registradora" style="margin:0">
+            @foreach ($registradoras as $r)
+              @php $turno = $r->arqueos->first(); @endphp
+              <button type="button" class="ms-op" role="radio" @disabled($turno) @if ($turno) style="opacity:.6" @endif x-bind:aria-checked="registradora === {{ $r->id }} ? 'true' : 'false'" x-on:click="registradora = {{ $r->id }}"><span>{{ $r->nombre }}</span>@if ($turno)<span class="ms-gris">La tiene {{ $turno->user?->name }}</span>@endif</button>
+            @endforeach
+          </div>
+        @elseif ($r = $registradoras->first())
+          <p style="font-weight:600">{{ $r->nombre }}</p>
+          @if ($turno = $r->arqueos->first())<p style="color:var(--ambar);font-weight:600">La tiene abierta {{ $turno->user?->name }}. Tiene que cerrarla primero.</p>@endif
+        @endif
         <p class="ms-gris">Escribe el efectivo con el que empiezas el turno. Si empiezas sin dinero, déjalo en 0.</p>
       @endif
     </div>

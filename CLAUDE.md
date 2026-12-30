@@ -287,6 +287,8 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
 - Tablet: el cobro es una pantalla propia (`partials/mesas-cobro.blade.php`, `cobroMesa()` en `mesas.blade.php`) con números en
   pantalla, porque el teclado de Android tapa media tablet acostada. Un monto nuevo ahí va con esas teclas, no con un `input`.
 - Caja del turno en Mesas (botón «Caja», `partials/mesas-caja`): abrir, entradas/salidas y cerrar la propia, sin salir de ahí.
+  El turno SIEMPRE se abre en una caja registradora (`ArqueoCajaService::cajaParaAbrir()`): una sola se toma sola, con varias se
+  elige, una ocupada no se puede abrir y si no hay ninguna se crea «Caja 1». Facturación todavía abre turnos sin registradora.
   Rol Cajera (`RolesEmpresaService::PERMISOS_CAJERA`): `erp:sincronizar-permisos` lo crea si falta, sin pisarlo.
 - `cobrar()` exige caja abierta, envía lo pendiente, registra la venta (`OrigenVenta::RESTAURANTE`) y
   liga el delivery al motorista en la misma transacción. Efectivo, tarjeta y vuelto los valida el service.

@@ -17,6 +17,7 @@ use App\Filament\Resources\EmpresaResource\Pages\EditEmpresa;
 use App\Filament\Resources\ProductoResource;
 use App\Filament\Resources\VentaResource;
 use App\Models\ArqueoCaja;
+use App\Models\Caja as CajaRegistradora;
 use App\Models\Empresa;
 use App\Models\EmpresaModulo;
 use App\Models\Role;
@@ -223,5 +224,32 @@ class PantallasPorEmpresaTest extends TestCase
         $rol->revokePermissionTo('caja.movimientos');
         $this->artisan('erp:sincronizar-permisos')->assertSuccessful();
         $this->assertFalse($rol->fresh()->hasPermissionTo('caja.movimientos'));
+    }
+
+    public function test_la_caja_de_mesas_se_abre_en_una_caja_registradora(): void
+    {
+        $this->restaurante();
+        $this->usuario('Cajera');
+
+        // Sin ninguna creada, estrena la primera.
+        Livewire::test(Mesas::class)->call('abrirCaja', '500');
+        $uno = CajaRegistradora::sole();
+        $this->assertSame(['Caja 1', $this->empresa->id], [$uno->nombre, $uno->empresa_id]);
+        $this->assertSame($uno->id, ArqueoCaja::sole()->caja_id);
+
+        // La única está ocupada: otra persona no puede abrir la misma gaveta.
+        $this->usuario('Cajera');
+        $pantalla = Livewire::test(Mesas::class)->call('verCaja')->assertSee('Tiene que cerrarla primero')->call('abrirCaja', '100');
+        $this->assertSame(1, ArqueoCaja::count());
+
+        // Con varias hay que elegir, y no vale la de otra empresa.
+        $dos = CajaRegistradora::create(['empresa_id' => $this->empresa->id, 'nombre' => 'Caja 2']);
+        $ajena = CajaRegistradora::create(['empresa_id' => Empresa::factory()->create()->id, 'nombre' => 'Ajena']);
+        $pantalla->call('verCaja')->assertSee('Caja 2')->assertSee('La tiene')->assertDontSee('Ajena')
+            ->call('abrirCaja', '100')->call('abrirCaja', '100', $ajena->id)->call('abrirCaja', '100', $uno->id)->call('abrirCaja', '100', ['x']);
+        $this->assertSame(1, ArqueoCaja::count());
+
+        $pantalla->call('abrirCaja', '100', $dos->id)->call('verCaja')->assertSee('Caja 2');
+        $this->assertSame([$uno->id, $dos->id], ArqueoCaja::orderBy('id')->pluck('caja_id')->all());
     }
 }

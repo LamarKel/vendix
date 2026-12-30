@@ -69,7 +69,9 @@ enum PerfilEmpresa: string
             ],
             self::RESTAURANTE => [
                 // Se cobra desde Mesas: Caja, Facturación y POS táctil nacen apagados.
+                // Cajas registradoras sí: el turno de Mesas se abre en una de ellas.
                 ...$base,
+                Modulo::VENTAS_CAJAS,
                 Modulo::RESTAURANTE,
                 Modulo::MAESTROS_DESCUENTOS,
                 Modulo::VENTAS_ARQUEO_CAJA,

@@ -416,6 +416,39 @@ class ArqueoCajaService
             ->first();
     }
 
+    /** Cajas registradoras activas, cada una con su turno abierto (y quién lo tiene) si está ocupada. */
+    public function cajasRegistradoras(Empresa $empresa): Collection
+    {
+        return Caja::query()->where('empresa_id', $empresa->id)->where('activo', true)
+            ->with(['arqueos' => fn ($q) => $q->where('estado', EstadoArqueoCaja::ABIERTO)->with('user')])
+            ->orderBy('nombre')->get();
+    }
+
+    /**
+     * La caja registradora con la que se abre un turno que exige una. Con una sola no hay que
+     * elegir; con varias, $cajaId viene del navegador y aquí se revalida. Una empresa que nunca ha
+     * creado ninguna estrena «Caja 1», para que el turno nunca quede suelto.
+     */
+    public function cajaParaAbrir(Empresa $empresa, ?int $cajaId = null): Caja
+    {
+        $cajas = $this->cajasRegistradoras($empresa);
+
+        if ($cajas->isEmpty()) {
+            if (Caja::query()->where('empresa_id', $empresa->id)->exists()) {
+                throw new RuntimeException('No hay ninguna caja registradora activa. Actívala en Configuración, Cajas registradoras.');
+            }
+
+            return Caja::firstOrCreate(['empresa_id' => $empresa->id, 'nombre' => 'Caja 1']);
+        }
+
+        if ($cajaId === null && $cajas->count() === 1) {
+            return $cajas->first();
+        }
+
+        return $cajas->firstWhere('id', $cajaId)
+            ?? throw new RuntimeException($cajaId === null ? 'Elige la caja registradora que vas a abrir.' : 'La caja indicada no existe o está inactiva.');
+    }
+
     public function arqueoAbiertoEnCaja(Caja $caja): ?ArqueoCaja
     {
         return ArqueoCaja::query()

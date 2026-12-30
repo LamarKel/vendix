@@ -186,6 +186,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('respaldo', fn (Request $request) => Limit::perMinute(120)
             ->by('respaldo:'.sha1((string) $request->bearerToken())));
 
+        // Cada tablet pregunta cada 3 segundos y contesta por papel. Por IP también: sin token válido es alguien probando.
+        RateLimiter::for('impresion', fn (Request $request) => Limit::perMinute(240)
+            ->by('impresion:'.sha1((string) $request->bearerToken()).$request->ip()));
+
         // Todas las acciones de Livewire (panel, POS, pantalla del cliente) pasan por esta ruta.
         Livewire::setUpdateRoute(fn ($handle) => Route::post('/livewire/update', $handle)
             ->middleware(['web', 'throttle:livewire']));

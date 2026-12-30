@@ -23,3 +23,6 @@ yarn-error.log
 /.zed
 agente-impresion/agente.json
 agente-impresion/agente.log
+
+app-tablet/*.keystore
+app-tablet/*.clave

@@ -22,6 +22,8 @@ use Throwable;
 
 class ImpresionService
 {
+    public function __construct(private readonly ColaImpresionService $cola) {}
+
     /**
      * Cascada de resolución: impresora del usuario (si tiene y está activa) -> predeterminada
      * del módulo -> null. Un null lo resuelve el llamador cayendo al modo navegador y avisando
@@ -51,7 +53,7 @@ class ImpresionService
      * —el navegador decide la impresora física—, así que se devuelve la URL del ticket para que
      * el llamador la abra y dispare el diálogo de impresión.
      *
-     * @return array{modo: 'red'|'navegador', exito: bool, error: ?string, url: ?string}
+     * @return array{modo: 'red'|'agente'|'tablet'|'navegador', exito: bool, error: ?string, url: ?string}
      */
     public function imprimirTicket(Venta $venta, ?Impresora $impresora): array
     {
@@ -78,6 +80,11 @@ class ImpresionService
                     'titulo' => 'Vendix '.$venta->referencia(),
                 ],
             ];
+        }
+
+        if ($impresora !== null && $impresora->esDeTablet()) {
+            return $this->cola->encolar($impresora, $this->bytesTicket($venta, $impresora->ancho_papel), 'Factura '.$venta->referencia(),
+                $this->urlTicket($venta, $impresora->ancho_papel), auth()->user());
         }
 
         return [

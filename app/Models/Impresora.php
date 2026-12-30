@@ -63,10 +63,15 @@ class Impresora extends Model
         return $this->tipo_conexion === TipoConexionImpresora::AGENTE;
     }
 
-    /** No necesita diálogo del navegador (red o agente local). */
+    public function esDeTablet(): bool
+    {
+        return $this->tipo_conexion === TipoConexionImpresora::TABLET;
+    }
+
+    /** No necesita diálogo del navegador (red, agente local o app de la tablet). */
     public function imprimeDirecto(): bool
     {
-        return $this->esDeRed() || $this->esDeAgente();
+        return $this->esDeRed() || $this->esDeAgente() || $this->esDeTablet();
     }
 
     public function esDeRed(): bool

@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\CotizacionService;
+use App\Services\Impresion\ColaImpresionService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -50,3 +51,8 @@ if (config('respaldo.modo') === 'respaldo') {
         ->withoutOverlapping(5)
         ->description('Copiar del VPS los datos para vender sin internet');
 }
+
+// Cola de impresión de la tablet: los papeles viejos no se guardan.
+Schedule::call(fn () => app(ColaImpresionService::class)->limpiar())
+    ->dailyAt('04:10')
+    ->description('Limpiar la cola de impresión');

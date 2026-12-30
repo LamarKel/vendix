@@ -610,12 +610,14 @@ class VentaResource extends Resource
                     return;
                 }
 
-                if ($resultado['modo'] !== 'red') {
+                if ($resultado['modo'] === 'tablet') {
+                    $livewire->dispatch('imprimir-tablet');
+                } elseif ($resultado['modo'] !== 'red') {
                     return;
                 }
 
                 if ($resultado['exito']) {
-                    Notification::make()->title('Ticket impreso')->success()->send();
+                    Notification::make()->title($resultado['modo'] === 'tablet' ? 'Ticket enviado a la impresora' : 'Ticket impreso')->success()->send();
 
                     return;
                 }

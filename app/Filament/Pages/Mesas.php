@@ -460,7 +460,7 @@ class Mesas extends Page
             $documento = DocumentoComanda::cuenta($comanda, $cuenta);
 
             if ($documento->lineas !== []) {
-                $this->mandarAImprimir($comanda, $documento, route('comandas.imprimir', [$comanda, 'cuenta', ...($cuenta ? ['cuenta' => $cuenta] : [])]), 'Cuenta impresa');
+                $this->mandarAImprimir($comanda, $documento, route('comandas.imprimir', [$comanda, 'cuenta', ...($cuenta ? ['cuenta' => $cuenta] : [])]), 'Cuenta enviada a la impresora');
             }
         }
     }
@@ -932,6 +932,8 @@ class Mesas extends Page
             $this->dispatch('imprimir-agente', ...[...$resultado['agente'], 'url' => $resultado['url']]);
         } elseif ($resultado['modo'] === 'navegador') {
             $this->dispatch('abrir-ticket', url: $resultado['url']);
+        } elseif ($resultado['modo'] === 'tablet') {
+            $this->dispatch('imprimir-tablet');
         }
 
         $aviso = Notification::make()->title($titulo);

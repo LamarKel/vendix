@@ -27,7 +27,7 @@ use Throwable;
  */
 class ImpresionComandaService
 {
-    public function __construct(private readonly ImpresionService $impresion) {}
+    public function __construct(private readonly ImpresionService $impresion, private readonly ColaImpresionService $cola) {}
 
     public function impresora(Empresa $empresa, ?User $usuario, string $tipo, int $areaId = 0): ?Impresora
     {
@@ -84,7 +84,7 @@ class ImpresionComandaService
     /**
      * Un fallo de impresión nunca deshace el pedido: se devuelve para avisar y reimprimir.
      *
-     * @return array{modo: 'red'|'agente'|'navegador', exito: bool, error: ?string, url: string, agente?: array<string, string>}
+     * @return array{modo: 'red'|'agente'|'tablet'|'navegador', exito: bool, error: ?string, url: string, agente?: array<string, string>}
      */
     public function imprimir(Comanda $comanda, DocumentoComanda $documento, ?Impresora $impresora, string $url): array
     {
@@ -97,6 +97,11 @@ class ImpresionComandaService
                 'datos' => base64_encode($this->bytes($documento, $ancho)),
                 'titulo' => 'Vendix '.$comanda->etiquetaNumero(),
             ]];
+        }
+
+        if ($impresora?->esDeTablet()) {
+            return $this->cola->encolar($impresora, $this->bytes($documento, $ancho),
+                implode(' - ', array_filter([$comanda->titulo(), $documento->encabezado, $documento->area])), $url, auth()->user());
         }
 
         if ($impresora?->esDeRed()) {

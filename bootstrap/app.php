@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EstablecerEmpresaPermisos;
+use App\Http\Middleware\PuenteAlVps;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -8,6 +9,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
@@ -18,13 +20,14 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: function () {
-            \Illuminate\Support\Facades\Route::middleware('api')->group(base_path('routes/respaldo.php'));
+            Route::middleware('api')->group(base_path('routes/respaldo.php'));
+            Route::middleware('api')->group(base_path('routes/impresion.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
         // PC de respaldo: con internet pasa todo al VPS; sin internet atiende ella (no hace nada
         // fuera de VENDIX_MODO=respaldo).
-        $middleware->prepend(\App\Http\Middleware\PuenteAlVps::class);
+        $middleware->prepend(PuenteAlVps::class);
         // Túnel de Cloudflare o proxy en la misma máquina o red: recibe https y entrega http. Sin creerle
         // el X-Forwarded-Proto, las URL firmadas no cuadran y no se puede subir ninguna foto (401).
         // Solo redes privadas: desde internet cualquiera podría inventarse esas cabeceras.

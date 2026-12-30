@@ -27,6 +27,7 @@ use App\Models\Empresa;
 use App\Models\Impresora;
 use App\Models\Mesa;
 use App\Models\Producto;
+use App\Models\TrabajoImpresion;
 use App\Models\TurnoDelivery;
 use App\Models\User;
 use App\Models\Venta;
@@ -642,5 +643,24 @@ class RestauranteTest extends TestCase
         $this->seed(RestauranteDemoSeeder::class);
         $this->assertSame($antes, [Comanda::count(), Venta::count(), Mesa::count(), Producto::count()]);
         $this->assertSame(1, Comanda::where('estado', EstadoComanda::POR_COBRAR)->count());
+    }
+
+    public function test_con_la_app_de_la_tablet_nada_abre_el_dialogo(): void
+    {
+        Impresora::create(['empresa_id' => $this->empresa->id, 'nombre' => 'Caja', 'tipo_conexion' => TipoConexionImpresora::TABLET, 'ip' => '192.168.1.50', 'puerto' => 9100,
+            'modulo' => ModuloImpresion::FACTURACION, 'predeterminada' => true]);
+        $this->abrirCaja();
+        $this->abrirConPlatos();
+
+        Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)
+            ->call('enviar')->assertDispatched('imprimir-tablet')->assertNotDispatched('abrir-ticket')
+            ->call('imprimirCuenta')->assertNotDispatched('abrir-ticket')
+            ->call('cobrar', $this->pago())->assertNotDispatched('abrir-ticket');
+
+        $papeles = TrabajoImpresion::orderBy('id')->get()->map(fn ($t) => base64_decode($t->datos));
+        $this->assertCount(3, $papeles);
+        $this->assertStringContainsString('COMANDA', $papeles[0]);
+        $this->assertStringContainsString('TOTAL', $papeles[1]);
+        $this->assertStringContainsString('ITBIS', $papeles[2]);
     }
 }

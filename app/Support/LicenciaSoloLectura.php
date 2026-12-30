@@ -39,6 +39,8 @@ class LicenciaSoloLectura
         'imports',
         'failed_import_rows',
         'empresa_license_states',
+        'tablets_impresion',
+        'trabajos_impresion',
     ];
 
     private bool $activo = false;

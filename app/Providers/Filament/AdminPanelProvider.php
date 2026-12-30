@@ -139,6 +139,7 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::BODY_END,
                 fn () => view('filament.hooks.agente-impresion'),
             )
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.hooks.tablet-impresion'))
             // Cuerpo de texto (--font-body). Filament no permite una segunda familia solo para
             // titulares vía este método: Manrope (--font-headline) se aplica en theme.css sobre
             // las hook classes de heading de Filament (fi-header-heading y similares).

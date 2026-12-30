@@ -150,3 +150,10 @@ Route::get('/respaldo-local/estado', function () {
         'pendientes' => OperacionesRespaldo::pendientes(),
     ]);
 })->middleware('throttle:60,1')->name('respaldo.local.estado');
+
+// App de Android de la tablet (app-tablet/): dirección corta para escribirla en la propia tablet.
+Route::get('/app', function () {
+    abort_unless(is_file(public_path('descargas/vendix.apk')), 404);
+
+    return response()->download(public_path('descargas/vendix.apk'), 'vendix.apk', ['Content-Type' => 'application/vnd.android.package-archive']);
+})->middleware('throttle:20,1')->name('app.tablet');

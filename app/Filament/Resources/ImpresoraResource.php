@@ -9,6 +9,8 @@ use App\Enums\TipoConexionImpresora;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Filament\Resources\ImpresoraResource\Pages;
 use App\Models\Impresora;
+use App\Observers\ImpresoraObserver;
+use App\Services\Impresion\ColaImpresionService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -24,7 +26,9 @@ use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\Str;
 use Mike42\Escpos\Exception\ImageSizeException;
+use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
 use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
 use Mike42\Escpos\Printer;
 
@@ -77,7 +81,7 @@ class ImpresoraResource extends Resource
                     ->required()
                     ->native(false)
                     ->live()
-                    ->helperText('Red: el servidor imprime directo por IP, sin diálogo. Navegador: el usuario elige la impresora física en el diálogo del navegador.'),
+                    ->helperText('App en la tablet: la mejor con Vendix en la nube; la tablet se lo manda a la impresora por la red del local. Red: solo si el servidor está en el mismo local. Navegador: sale el diálogo para elegir la impresora.'),
 
                 Select::make('modulo')
                     ->label('Módulo')
@@ -96,16 +100,19 @@ class ImpresoraResource extends Resource
                 TextInput::make('ip')
                     ->label('Dirección IP')
                     ->ip()
-                    ->visible(fn (Get $get) => $get('tipo_conexion') === TipoConexionImpresora::RED->value)
-                    ->required(fn (Get $get) => $get('tipo_conexion') === TipoConexionImpresora::RED->value),
+                    ->rule(fn (Get $get) => fn (string $attribute, mixed $value, \Closure $fail) => $get('tipo_conexion') === TipoConexionImpresora::TABLET->value && ! ImpresoraObserver::ipLocal((string) $value)
+                        ? $fail('Debe ser la IP de la impresora en la red del local, por ejemplo 192.168.1.100.') : null)
+                    ->helperText('La que sale en el papel de prueba de la impresora. Ponla fija para que no cambie.')
+                    ->visible(fn (Get $get) => self::llevaIp($get))
+                    ->required(fn (Get $get) => self::llevaIp($get)),
 
                 TextInput::make('puerto')
                     ->label('Puerto')
                     ->numeric()
                     ->integer()
                     ->default(9100)
-                    ->visible(fn (Get $get) => $get('tipo_conexion') === TipoConexionImpresora::RED->value)
-                    ->required(fn (Get $get) => $get('tipo_conexion') === TipoConexionImpresora::RED->value),
+                    ->visible(fn (Get $get) => self::llevaIp($get))
+                    ->required(fn (Get $get) => self::llevaIp($get)),
 
                 Select::make('ancho_papel')
                     ->label('Ancho de papel')
@@ -126,6 +133,11 @@ class ImpresoraResource extends Resource
             ]);
     }
 
+    private static function llevaIp(Get $get): bool
+    {
+        return in_array($get('tipo_conexion'), [TipoConexionImpresora::RED->value, TipoConexionImpresora::TABLET->value], true);
+    }
+
     public static function table(Table $table): Table
     {
         return $table
@@ -144,7 +156,7 @@ class ImpresoraResource extends Resource
                 TextColumn::make('destino')
                     ->label('Destino')
                     ->getStateUsing(fn (Impresora $record) => match (true) {
-                        $record->esDeRed() => "{$record->ip}:{$record->puerto}",
+                        $record->esDeRed(), $record->esDeTablet() => "{$record->ip}:{$record->puerto}",
                         $record->esDeAgente() => 'Agente: '.($record->nombre_sistema ?: 'predeterminada'),
                         default => 'Navegador',
                     })
@@ -202,7 +214,7 @@ class ImpresoraResource extends Resource
     {
         if ($record->esDeAgente()) {
             // El navegador se lo pasa al agente de esta PC; si no responde, avisa allí mismo.
-            $conector = new \Mike42\Escpos\PrintConnectors\DummyPrintConnector;
+            $conector = new DummyPrintConnector;
             $p = new Printer($conector);
             $p->setJustification(Printer::JUSTIFY_CENTER);
             $p->text("Prueba de impresion\n{$record->nombre}\n".now()->format('d/m/Y H:i')."\nAgente local OK\n");
@@ -212,6 +224,24 @@ class ImpresoraResource extends Resource
             $p->close();
             $livewire?->dispatch('imprimir-agente', impresora: (string) ($record->nombre_sistema ?? ''), datos: $datos,
                 titulo: 'Vendix prueba', url: route('impresoras.prueba', $record), avisarExito: true);
+
+            return;
+        }
+
+        if ($record->esDeTablet()) {
+            $conector = new DummyPrintConnector;
+            $p = new Printer($conector);
+            $p->setJustification(Printer::JUSTIFY_CENTER);
+            $p->text("Prueba de impresion\n".Str::ascii($record->nombre)."\n".now()->format('d/m/Y h:i A')."\nVendix en la tablet OK\n");
+            $p->feed(2);
+            $p->cut();
+            $datos = $conector->getData();
+            $p->close();
+            $r = app(ColaImpresionService::class)->encolar($record, $datos, 'Prueba de impresión', '', auth()->user());
+            $livewire?->dispatch('imprimir-tablet');
+            $aviso = Notification::make()->title($r['exito'] ? 'Prueba enviada' : 'La tablet no está conectada')
+                ->body($r['exito'] ? 'Debe salir en unos segundos. Si no, mira «Papeles en cola».' : $r['error']);
+            $r['exito'] ? $aviso->success()->send() : $aviso->danger()->send();
 
             return;
         }

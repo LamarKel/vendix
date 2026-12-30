@@ -1439,10 +1439,14 @@ class PuntoDeVenta extends Page
             return;
         }
 
+        if ($resultado['modo'] === 'tablet') {
+            $this->dispatch('imprimir-tablet');
+        }
+
         if ($resultado['exito']) {
             Notification::make()
                 ->title("Venta {$venta->ncf} registrada")
-                ->body('Ticket impreso.')
+                ->body($resultado['modo'] === 'tablet' ? 'Ticket enviado a la impresora.' : 'Ticket impreso.')
                 ->success()
                 ->actions([$accionComprobante])
                 ->send();

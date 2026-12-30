@@ -191,7 +191,7 @@ encabezado fijo). Campos y entradas sin etiqueta no dejan hueco a la izquierda.
 
 ### Impresión sin diálogo
 
-Impresoras (`TipoConexionImpresora`): NAVEGADOR (abre el ticket, diálogo), RED (el servidor manda
+Impresoras (`TipoConexionImpresora`): TABLET (ver abajo), NAVEGADOR (abre el ticket, diálogo), RED (el servidor manda
 ESC/POS al IP:9100; solo si el servidor ve la impresora) y AGENTE (USB/compartida en la PC de la
 caja). AGENTE: `ImpresionService::imprimirTicket()` devuelve `modo=agente` con los bytes
 (`bytesTicket()`, base64) y el POS despacha `imprimir-agente`; el hook
@@ -199,6 +199,16 @@ caja). AGENTE: `ImpresionService::imprimirTicket()` devuelve `modo=agente` con l
 agente no responde, abre el ticket. El agente es `agente-impresion/` (Go, `VendixImpresora.exe`,
 `instalar.bat`): solo escucha en 127.0.0.1, acepta solo los orígenes de su `agente.json` y
 escribe RAW por winspool. `impresoras.nombre_sistema` = nombre en Windows (vacío = predeterminada).
+
+TABLET (la del restaurante, con Vendix en la nube): el servidor no ve la impresora del local, así que deja el papel en una cola
+(`ColaImpresionService`, `trabajos_impresion`) y la app de Android (`app-tablet/`, Java sin dependencias) la recoge cada 3 s por
+`/api/impresion/v1` (texto plano, token de `tablets_impresion`) y se la manda por TCP a la IP de la impresora. La página dispara
+`imprimir-tablet` para que la app la busque ya. Falla → reintenta cada 5 s y vence a los 15 min (una comanda vieja no sale de golpe); la
+app recuerda lo impreso para no repetirlo y enseña el problema en una franja roja. Se vincula desde la propia app (Impresoras →
+«Imprimir con esta tablet», solo si el user agent trae `VendixApp/`). Compilar: `app-tablet/compilar.sh` → `public/descargas/vendix.apk` (se
+baja en `/app`); subir `versionCode` cada vez. La firma `vendix.keystore` NO está en el repo. Probar sin tablet:
+`app-tablet/pruebas/ProbarImpresor.java`. Pendiente: Bluetooth/USB y elegir qué tablet imprime en qué impresora (hoy, cualquiera
+de la empresa: con dos sucursales en redes distintas no sirve). Guía: `docs/impresion-tablet.md`.
 
 ### Documentos imprimibles
 

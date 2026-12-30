@@ -10,6 +10,7 @@ use App\Models\Empresa;
 use App\Models\User;
 use App\Services\RolesEmpresaService;
 use App\Services\SuscripcionService;
+use App\Support\EnEmpresa;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -29,6 +30,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class EmpresaResource extends Resource
@@ -375,20 +377,18 @@ class EmpresaResource extends Resource
                             ->minLength(8),
                     ])
                     ->action(function (Empresa $record, array $data): void {
-                        $usuario = User::create([
-                            'empresa_id' => $record->id,
-                            'name' => $data['name'],
-                            'email' => $data['email'],
-                            'password' => Hash::make($data['password']),
-                            'email_verified_at' => now(),
-                        ]);
+                        // Todo o nada, y en nombre de $record: esta pantalla se usa con OTRA empresa abierta.
+                        EnEmpresa::hacer($record, fn () => DB::transaction(function () use ($record, $data): void {
+                            $usuario = User::create([
+                                'empresa_id' => $record->id,
+                                'name' => $data['name'],
+                                'email' => $data['email'],
+                                'password' => Hash::make($data['password']),
+                                'email_verified_at' => now(),
+                            ]);
 
-                        // No basta con $usuario->assignRole('Administrador'): el contexto de
-                        // permisos activo en este momento es el tenant que el super-admin tiene
-                        // abierto en la URL (esta pantalla no está scopeada a un tenant), que
-                        // puede no ser $record. El service fija el contexto de $record antes de
-                        // asignar y lo restaura al terminar.
-                        app(RolesEmpresaService::class)->asignarAdministrador($usuario, $record);
+                            app(RolesEmpresaService::class)->asignarAdministrador($usuario, $record);
+                        }));
 
                         Notification::make()
                             ->title("Usuario administrador creado para {$record->razon_social}")

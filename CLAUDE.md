@@ -418,6 +418,9 @@ Toda tabla de negocio nueva (cabecera) DEBE llevar, desde el primer commit que l
   propio Resource arma en su `getEloquentQuery()`. Con `->relationship()` usa el parámetro
   `modifyQueryUsing`; con consultas manuales, agrega `->where('empresa_id', Filament::getTenant()->id)`
   a mano.
+- Pantallas del súper administrador (Empresas) que escriben en OTRA empresa: siempre dentro de `App\Support\EnEmpresa::hacer($empresa, ...)`.
+  Con una empresa abierta, Filament filtra por ella y se la asigna a todo registro nuevo aunque se le pase otro `empresa_id`: el
+  usuario de un cliente quedaba en la empresa abierta. En los tests hay que abrir antes la pantalla con `$this->get()`; si no, no falla.
 - Su caso correspondiente en el enum `App\Enums\Modulo` si el feature tiene su propio
   Resource/Page en el menú (ver `App\Filament\Concerns\RestringidoPorModulo`).
 - En Services/Jobs: derivar `empresa_id` EXPLÍCITAMENTE de un parámetro `Empresa $empresa` (o de

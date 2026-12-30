@@ -8,6 +8,7 @@ use App\Enums\PerfilEmpresa;
 use App\Models\Empresa;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\EnEmpresa;
 use App\Support\Permisos;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Spatie\Permission\PermissionRegistrar;
@@ -181,13 +182,6 @@ class RolesEmpresaService
      */
     private function dentroDelContextoDe(Empresa $empresa, callable $callback): void
     {
-        $anterior = getPermissionsTeamId();
-        setPermissionsTeamId($empresa->id);
-
-        try {
-            $callback();
-        } finally {
-            setPermissionsTeamId($anterior);
-        }
+        EnEmpresa::hacer($empresa, fn () => $callback());
     }
 }

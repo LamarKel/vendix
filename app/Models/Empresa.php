@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Modulo;
 use App\Enums\PerfilEmpresa;
 use App\Services\LocalidadService;
+use App\Support\EnEmpresa;
 use Filament\Models\Contracts\HasName;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -48,7 +49,7 @@ class Empresa extends Model implements HasName
         });
 
         // Toda empresa nace con su sucursal principal y sus localidades (Tienda, Recibo, Almacén).
-        static::created(fn (Empresa $empresa) => app(LocalidadService::class)->asegurarEstructura($empresa));
+        static::created(fn (Empresa $empresa) => EnEmpresa::hacer($empresa, fn () => app(LocalidadService::class)->asegurarEstructura($empresa)));
     }
 
     private static function slugUnico(string $razonSocial): string

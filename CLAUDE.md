@@ -552,6 +552,8 @@ plantilla en `route('productos.plantilla')`): .xlsx/.csv, busca por código (sin
 la empresa, crea o actualiza; todo o nada (si una fila falla no se importa ninguna y se listan los
 errores por fila). La existencia solo se usa al crear (llega a la Tienda vía `ProductoObserver`);
 a un producto existente no se le toca: eso es un conteo. Categorías nuevas se crean.
+Columna «Controla inventario (si/no)»: vacía = sí; en una empresa con perfil restaurante, solo si la fila trae existencia (un plato con
+inventario en 0 no se deja pedir en Mesas).
 
 Mermas (`App\Services\MermaService`, Inventario → Mermas): no tienen tablas propias. Cada merma es
 un movimiento SALIDA con origen `merma`, su `motivo` (`App\Enums\MotivoMerma`) y su costo. Anular

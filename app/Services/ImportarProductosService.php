@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\PerfilEmpresa;
 use App\Enums\TasaItbis;
 use App\Enums\TipoProducto;
 use App\Enums\TipoVenta;
@@ -12,10 +13,10 @@ use App\Models\Empresa;
 use App\Models\Producto;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use OpenSpout\Common\Entity\Row;
 use OpenSpout\Reader\CSV\Reader as LectorCsv;
 use OpenSpout\Reader\XLSX\Reader as LectorXlsx;
 use OpenSpout\Writer\XLSX\Writer as EscritorXlsx;
-use OpenSpout\Common\Entity\Row;
 use RuntimeException;
 
 /**
@@ -48,6 +49,7 @@ class ImportarProductosService
         'existencia' => 'Existencia inicial',
         'stock_minimo' => 'Stock mínimo',
         'descripcion' => 'Descripción',
+        'controla_stock' => 'Controla inventario (si/no)',
     ];
 
     /**
@@ -98,6 +100,7 @@ class ImportarProductosService
                     'tipo_venta' => $fila['tipo_venta'],
                     'unidad_base' => $fila['unidad_base'],
                     'precio_por_peso' => $fila['tipo_venta'] === TipoVenta::PESADO ? $fila['precio'] : null,
+                    'controla_stock' => $fila['controla_stock'],
                     'stock_minimo' => $fila['stock_minimo'],
                     'descripcion' => $fila['descripcion'],
                 ], fn ($v) => $v !== null);
@@ -114,7 +117,10 @@ class ImportarProductosService
                     continue;
                 }
 
-                $esServicio = $fila['tipo'] === TipoProducto::SERVICIO;
+                // Sin decirlo, controla inventario; en un restaurante solo si trae existencia: un plato
+                // con inventario en 0 no se deja pedir en Mesas.
+                $controla = $fila['tipo'] !== TipoProducto::SERVICIO
+                    && ($fila['controla_stock'] ?? ($empresa->perfil !== PerfilEmpresa::RESTAURANTE || $fila['existencia'] !== null));
 
                 Producto::create($valores + [
                     'empresa_id' => $empresa->id,
@@ -124,8 +130,8 @@ class ImportarProductosService
                     'tipo' => TipoProducto::PRODUCTO,
                     'tipo_venta' => TipoVenta::CONTABLE,
                     'unidad_base' => 'unidad',
-                    'controla_stock' => ! $esServicio,
-                    'stock' => $esServicio ? 0 : ($fila['existencia'] ?? 0),
+                    'controla_stock' => $controla,
+                    'stock' => $controla ? ($fila['existencia'] ?? 0) : 0,
                     'stock_minimo' => 0,
                     'activo' => true,
                 ]);
@@ -143,8 +149,8 @@ class ImportarProductosService
         $escritor = new EscritorXlsx;
         $escritor->openToFile($ruta);
         $escritor->addRow(Row::fromValues(array_values(self::COLUMNAS)));
-        $escritor->addRow(Row::fromValues(['CEM-001', 'Cemento gris 42.5 kg', 520, 430, '18', 'Construcción', '7460000000017', 'producto', 'no', '', 25, 5, '']));
-        $escritor->addRow(Row::fromValues(['CLA-025', 'Clavo de 2½ pulgadas', 45, 30, '18', 'Ferretería', '', 'producto', 'si', 'libra', 80, 10, 'Se vende por libra']));
+        $escritor->addRow(Row::fromValues(['CEM-001', 'Cemento gris 42.5 kg', 520, 430, '18', 'Construcción', '7460000000017', 'producto', 'no', '', 25, 5, '', 'si']));
+        $escritor->addRow(Row::fromValues(['CLA-025', 'Clavo de 2½ pulgadas', 45, 30, '18', 'Ferretería', '', 'producto', 'si', 'libra', 80, 10, 'Se vende por libra', 'si']));
         $escritor->close();
 
         return $ruta;
@@ -284,8 +290,17 @@ class ImportarProductosService
             if ($porPeso === false && ($f['por_peso'] ?? '') !== '' && ! in_array(mb_strtolower($f['por_peso']), ['no', 'n', '0', 'false'], true)) {
                 $err[] = '"se vende por peso" debe ser si o no';
             }
+            $controla = ($f['controla_stock'] ?? '') === '' ? null : $this->siNo($f['controla_stock']);
+            if ($controla === false && ! in_array(mb_strtolower($f['controla_stock']), ['no', 'n', '0', 'false'], true)) {
+                $err[] = '"controla inventario" debe ser si o no';
+            }
+            if ($controla === false && (float) ($f['existencia'] ?? 0) > 0) {
+                $err[] = 'tiene existencia pero dice que no controla inventario';
+            }
             $unidad = mb_strtolower($f['unidad_peso'] ?? '');
-            $unidad = match ($unidad) { 'lb', 'libra', 'libras' => 'libra', 'kg', 'kilo', 'kilogramo', 'kilogramos' => 'kilogramo', '' => null, default => false };
+            $unidad = match ($unidad) {
+                'lb', 'libra', 'libras' => 'libra', 'kg', 'kilo', 'kilogramo', 'kilogramos' => 'kilogramo', '' => null, default => false
+            };
             if ($unidad === false) {
                 $err[] = 'unidad de peso debe ser libra o kilogramo';
                 $unidad = null;
@@ -328,6 +343,7 @@ class ImportarProductosService
                 'tipo' => $tipo,
                 'tipo_venta' => $porPeso ? TipoVenta::PESADO : (($f['por_peso'] ?? '') === '' ? null : TipoVenta::CONTABLE),
                 'unidad_base' => $porPeso ? ($unidad ?? 'libra') : (($f['por_peso'] ?? '') === '' ? null : 'unidad'),
+                'controla_stock' => $tipo === TipoProducto::SERVICIO ? null : $controla,
                 'existencia' => $existencia,
                 'stock_minimo' => $minimo,
                 'descripcion' => ($f['descripcion'] ?? '') === '' ? null : $f['descripcion'],

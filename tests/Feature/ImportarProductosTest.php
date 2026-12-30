@@ -5,10 +5,17 @@ namespace Tests\Feature;
 use App\Enums\TasaItbis;
 use App\Enums\TipoProducto;
 use App\Enums\TipoVenta;
+use App\Filament\Resources\ProductoResource\Pages\ListProductos;
 use App\Models\Empresa;
 use App\Models\Producto;
+use App\Models\User;
 use App\Services\ImportarProductosService;
+use App\Services\RolesEmpresaService;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 use Tests\TestCase;
@@ -124,25 +131,42 @@ class ImportarProductosTest extends TestCase
 
     public function test_la_pantalla_de_productos_importa_y_la_plantilla_requiere_permiso(): void
     {
-        $this->seed(\Database\Seeders\RolePermissionSeeder::class);
-        $admin = \App\Models\User::factory()->create();
-        app(\App\Services\RolesEmpresaService::class)->asignarAdministrador($admin, $this->empresaDefault);
+        $this->seed(RolePermissionSeeder::class);
+        $admin = User::factory()->create();
+        app(RolesEmpresaService::class)->asignarAdministrador($admin, $this->empresaDefault);
 
         $this->actingAs($admin)->get(route('productos.plantilla'))->assertOk();
 
-        $sinPermiso = \App\Models\User::factory()->create();
+        $sinPermiso = User::factory()->create();
         $this->actingAs($sinPermiso)->get(route('productos.plantilla'))->assertForbidden();
 
-        \Illuminate\Support\Facades\Storage::fake('local');
-        $archivo = \Illuminate\Http\UploadedFile::fake()->createWithContent('productos.xlsx', file_get_contents(
+        Storage::fake('local');
+        $archivo = UploadedFile::fake()->createWithContent('productos.xlsx', file_get_contents(
             $this->excel([['IMP-1', 'Desde pantalla', '33', '', '', '', '', '', '', '', 4, '', '']])
         ));
 
-        \Livewire\Livewire::actingAs($admin)
-            ->test(\App\Filament\Resources\ProductoResource\Pages\ListProductos::class)
+        Livewire::actingAs($admin)
+            ->test(ListProductos::class)
             ->callAction('importar', data: ['archivo' => $archivo])
             ->assertNotified('Importación completa');
 
         $this->assertEquals(33, (float) Producto::where('codigo', 'IMP-1')->value('precio'));
+    }
+
+    /** Un plato importado con inventario en 0 saldría agotado en Mesas. */
+    public function test_se_puede_importar_sin_controlar_inventario(): void
+    {
+        $this->importar($this->excel([['A', 'Con', '10', '', '', '', '', '', '', '', '', '', ''], ['B', 'Sin', '10', '', '', '', '', '', '', '', '', '', '', 'no']]));
+        $this->assertTrue(Producto::where('codigo', 'A')->sole()->controla_stock);
+        $this->assertFalse(Producto::where('codigo', 'B')->sole()->controla_stock);
+
+        $r = $this->importar($this->excel([['C', 'Mal', '10', '', '', '', '', '', '', '', 5, '', '', 'no'], ['D', 'Mal', '10', '', '', '', '', '', '', '', '', '', '', 'quizas']]));
+        $this->assertCount(2, $r['errores']);
+
+        // En un restaurante, sin decirlo, solo controla lo que trae existencia.
+        $restaurante = Empresa::factory()->create(['perfil' => 'restaurante']);
+        $this->importar($this->excel([['HAM', 'Hamburguesa', '250', '', '', '', '', '', '', '', '', '', ''], ['REF', 'Refresco', '30', '', '', '', '', '', '', '', 24, '', '']]), $restaurante);
+        $this->assertFalse(Producto::where('codigo', 'HAM')->sole()->controla_stock);
+        $this->assertTrue(Producto::where('codigo', 'REF')->sole()->controla_stock);
     }
 }

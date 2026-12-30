@@ -223,8 +223,8 @@ cat <<FIN
   Base de datos: ${DB_NAME} / usuario ${DB_USER} / clave en ${DB_PASS_FILE}
 
   GUARDE ESTOS DATOS y cambie la contraseña al entrar (Perfil).
-  Siguiente paso: crear la primera empresa desde el panel (Empresas → Crear)
-  o con:  sudo -u ${APP_USER} php ${APP_DIR}/artisan erp:crear-empresa
+  ANTES DE ENTRAR cree la primera empresa (sin ninguna, el panel da 404):
+    cd ${APP_DIR} && sudo -u ${APP_USER} php artisan erp:crear-empresa
   Respaldo externo: defina RESPALDO_COPIA_DIRECTORIO en ${APP_DIR}/.env
 ==============================================================================
 FIN

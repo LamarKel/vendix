@@ -38,8 +38,9 @@ Para probar sin dominio: `SIN_SSL=1 DOMINIO=IP-del-servidor ...`.
 
 ## 3. Después de instalar
 
-1. Entre a `https://app.vendix.do/admin` con su correo.
-2. **Empresas → Crear**: la primera empresa (o `php artisan erp:crear-empresa`).
+1. Cree la primera empresa **antes de entrar** (sin ninguna, el panel da 404):
+   `cd /var/www/vendix && sudo -u www-data php artisan erp:crear-empresa`. Las demás, desde el panel.
+2. Entre a `https://app.vendix.do/admin` con su correo.
 3. En el `.env` (`/var/www/vendix/.env`) defina `RESPALDO_COPIA_DIRECTORIO` (un volumen o disco
    aparte) y corra `sudo -u www-data php artisan optimize`. Un respaldo en el mismo disco no sirve
    si el servidor se pierde. Lo ideal además: activar los snapshots automáticos del proveedor.

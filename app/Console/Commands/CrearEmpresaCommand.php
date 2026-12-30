@@ -24,7 +24,7 @@ class CrearEmpresaCommand extends Command
         {--razon-social= : Razón social}
         {--nombre-comercial= : Nombre comercial (por defecto, la razón social)}
         {--rnc= : RNC (opcional)}
-        {--perfil= : facturacion o retail}';
+        {--perfil= : tipo de negocio (ver PerfilEmpresa)}';
 
     protected $description = 'Crea una empresa con sus roles y módulos base (necesario en una instalación nueva)';
 

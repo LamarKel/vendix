@@ -113,7 +113,7 @@ class CompraResource extends Resource
                             TextInput::make('rnc')
                                 ->label('RNC / Cédula')
                                 ->required()
-                                ->unique(table: 'proveedores', ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
+                                ->unique(table: 'proveedores', ignoreRecord: false, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
                                 ->maxLength(11)
                                 ->minLength(9)
                                 // Texto, no número: un campo numérico quita los ceros a la izquierda y una cédula
@@ -345,7 +345,7 @@ class CompraResource extends Resource
                             TextInput::make('codigo')
                                 ->label('Código')
                                 ->required()
-                                ->unique(table: 'productos', ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
+                                ->unique(table: 'productos', ignoreRecord: false, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
                                 ->maxLength(50),
                             TextInput::make('nombre')
                                 ->label('Nombre')

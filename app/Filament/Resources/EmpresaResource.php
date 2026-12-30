@@ -363,7 +363,8 @@ class EmpresaResource extends Resource
                             ->label('Correo electrónico')
                             ->email()
                             ->required()
-                            ->unique('users', 'email')
+                            // ignoreRecord: false: el registro de esta acción es la EMPRESA, no un usuario; ignorarlo rompía la consulta.
+                            ->unique('users', 'email', ignoreRecord: false)
                             ->maxLength(255),
 
                         TextInput::make('password')

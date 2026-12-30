@@ -21,6 +21,7 @@ use App\Filament\Resources\AreaRestauranteResource\Pages\CreateAreaRestaurante;
 use App\Filament\Resources\AreaRestauranteResource\Pages\EditAreaRestaurante;
 use App\Filament\Resources\EmpresaResource\Pages\CreateEmpresa;
 use App\Models\AreaRestaurante;
+use App\Models\ArqueoCaja;
 use App\Models\Cliente;
 use App\Models\Comanda;
 use App\Models\Empresa;
@@ -34,6 +35,7 @@ use App\Models\Venta;
 use App\Services\ArqueoCajaService;
 use App\Services\ComandaService;
 use App\Services\DeliveryService;
+use App\Services\Impresion\GavetaService;
 use App\Services\Impresion\ImpresionComandaService;
 use App\Services\ModulosEmpresaService;
 use App\Services\PlanoService;
@@ -662,5 +664,38 @@ class RestauranteTest extends TestCase
         $this->assertStringContainsString('COMANDA', $papeles[0]);
         $this->assertStringContainsString('TOTAL', $papeles[1]);
         $this->assertStringContainsString('ITBIS', $papeles[2]);
+    }
+
+    public function test_la_gaveta_abre_solo_cuando_se_mueve_efectivo(): void
+    {
+        $impresora = Impresora::create(['empresa_id' => $this->empresa->id, 'nombre' => 'Caja', 'tipo_conexion' => TipoConexionImpresora::TABLET, 'ip' => '192.168.1.50', 'puerto' => 9100,
+            'modulo' => ModuloImpresion::FACTURACION, 'predeterminada' => true, 'abre_gaveta' => true]);
+        $pulsos = fn (): int => TrabajoImpresion::where('datos', base64_encode(GavetaService::PULSO))->count();
+        $this->abrirCaja();
+        $this->abrirConPlatos();
+
+        $pantalla = Livewire::test(Mesas::class)->call('tocarMesa', $this->mesa->id)->call('enviar')->call('imprimirCuenta');
+        $this->assertSame(0, $pulsos(), 'La comanda y la cuenta no la abren.');
+
+        $pantalla->call('cobrar', $this->pago());
+        $this->assertSame(1, $pulsos());
+        $gaveta = TrabajoImpresion::where('titulo', 'Abrir gaveta')->sole();
+        $this->assertLessThan(TrabajoImpresion::where('titulo', 'like', 'Factura%')->sole()->id, $gaveta->id, 'Primero abre y después imprime.');
+        $this->assertTrue($gaveta->vence_en->lte(now()->addSeconds(20)));
+
+        // Con tarjeta no.
+        $this->abrirConPlatos();
+        $pantalla->call('tocarMesa', $this->mesa->id)->call('cobrar', [...$this->pago(), 'forma_pago' => 'tarjeta', 'efectivo' => null]);
+        $this->assertSame(2, Venta::count());
+        $this->assertSame(1, $pulsos());
+
+        // A mano abre, y queda anotado.
+        $pantalla->call('verCaja')->assertSee('Abrir gaveta')->call('abrirGaveta');
+        $this->assertSame([2, 1], [$pulsos(), ArqueoCaja::sole()->gaveta_sin_venta]);
+
+        // Sin gaveta conectada no hay botón ni pulso.
+        $impresora->update(['abre_gaveta' => false]);
+        Livewire::test(Mesas::class)->call('verCaja')->assertDontSee('Abrir gaveta')->call('abrirGaveta');
+        $this->assertSame([2, 1], [$pulsos(), ArqueoCaja::sole()->gaveta_sin_venta]);
     }
 }

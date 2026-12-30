@@ -14,6 +14,12 @@ Vendix en la nube → cola de papeles → app de Vendix en la tablet → impreso
 2. Imprime su página de prueba: apagada, mantén FEED y enciéndela. Ahí sale su IP.
 3. Déjale la IP fija: en el router, reserva esa IP para la impresora (DHCP estático).
 
+## Gaveta de dinero (opcional)
+
+1. Gaveta de 24 V con cable RJ11/RJ12, conectada al puerto de gaveta de la impresora (parece de teléfono; no es el de red).
+2. En Vendix, edita la impresora y enciende «Tiene la gaveta de dinero conectada».
+3. Cobra algo en efectivo: debe abrir. Con tarjeta o una comanda no abre. Guarda la llave: hace falta si no hay luz o papel.
+
 ## Tablet
 
 1. En Chrome abre `https://TU-VENDIX/app`, baja `vendix.apk` y ábrelo. Android pide permitir instalar desde Chrome: acéptalo.

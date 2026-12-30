@@ -35,6 +35,7 @@ use App\Services\ArqueoCajaService;
 use App\Services\AutorizacionSupervisorService;
 use App\Services\DeliveryService;
 use App\Services\Dgii\ConsultaContribuyenteService;
+use App\Services\Impresion\GavetaService;
 use App\Services\Impresion\ImpresionService;
 use App\Services\LocalidadService;
 use App\Services\PedidoVentaService;
@@ -1135,6 +1136,7 @@ class PuntoDeVenta extends Page
             return;
         }
 
+        $this->pulsarGaveta();
         Notification::make()->title('Caja abierta')->success()->send();
     }
 
@@ -1397,6 +1399,10 @@ class PuntoDeVenta extends Page
         $impresora = $modo === ModoImpresionPos::PREVISUALIZAR
             ? null
             : $impresionService->resolverImpresora(ModuloImpresion::FACTURACION, auth()->user());
+
+        if (app(GavetaService::class)->tocaAbrirla($venta)) {
+            $this->pulsarGaveta();
+        }
 
         $resultado = $impresionService->imprimirTicket($venta, $impresora);
 

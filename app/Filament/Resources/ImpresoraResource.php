@@ -123,6 +123,10 @@ class ImpresoraResource extends Resource
                     ->required()
                     ->native(false),
 
+                Toggle::make('abre_gaveta')
+                    ->label('Tiene la gaveta de dinero conectada')
+                    ->helperText('La gaveta va por cable a la impresora. Se abre al cobrar en efectivo, al abrir y cerrar la caja y con las entradas y salidas; nunca con una comanda.')
+                    ->visible(fn (Get $get): bool => $get('modulo') === ModuloImpresion::FACTURACION->value && $get('tipo_conexion') !== TipoConexionImpresora::NAVEGADOR->value),
                 Toggle::make('predeterminada')
                     ->label('Predeterminada de su módulo')
                     ->helperText('Solo puede haber una predeterminada por módulo; marcar esta desmarca automáticamente cualquier otra.'),

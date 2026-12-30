@@ -96,6 +96,9 @@ class ArqueoCajaResource extends Resource
                     TextEntry::make('efectivo_contado')->label('Efectivo contado')->money('DOP')->placeholder('—'),
                     TextEntry::make('diferencia')->label('Diferencia')->money('DOP')->placeholder('—')
                         ->color(fn (?string $state) => $state === null ? null : (bccomp($state, '0', 2) < 0 ? 'danger' : 'success')),
+                    TextEntry::make('gaveta_sin_venta')->label('Gaveta abierta sin cobrar')
+                        ->formatStateUsing(fn (int $state): string => $state === 1 ? '1 vez' : "{$state} veces")
+                        ->visible(fn ($record) => $record->gaveta_sin_venta > 0),
                     TextEntry::make('primera_diferencia')->label('Diferencia del primer conteo')->money('DOP')
                         ->helperText('Contó otra vez antes de cerrar.')
                         ->visible(fn ($record) => $record->estaCerrado() && $record->primera_diferencia !== null

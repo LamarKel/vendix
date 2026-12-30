@@ -34,7 +34,7 @@ class ColaImpresionService
     private const POR_TANDA = 5;
 
     /** @return array{modo: 'tablet', exito: bool, error: ?string, url: string} con la forma que devuelven los servicios de impresión */
-    public function encolar(Impresora $impresora, string $bytes, string $titulo, string $url, ?User $usuario = null): array
+    public function encolar(Impresora $impresora, string $bytes, string $titulo, string $url, ?User $usuario = null, ?int $segundosVigencia = null): array
     {
         TrabajoImpresion::create([
             'empresa_id' => $impresora->empresa_id,
@@ -44,7 +44,7 @@ class ColaImpresionService
             'datos' => base64_encode($bytes),
             'estado' => EstadoTrabajoImpresion::PENDIENTE,
             'disponible_en' => now(),
-            'vence_en' => now()->addMinutes(self::MINUTOS_VIGENCIA),
+            'vence_en' => now()->addSeconds($segundosVigencia ?? self::MINUTOS_VIGENCIA * 60),
         ]);
 
         $conectada = $this->hayTabletConectada($impresora->empresa_id);

@@ -210,6 +210,12 @@ baja en `/app`); subir `versionCode` cada vez. La firma `vendix.keystore` NO est
 `app-tablet/pruebas/ProbarImpresor.java`. Pendiente: Bluetooth/USB y elegir qué tablet imprime en qué impresora (hoy, cualquiera
 de la empresa: con dos sucursales en redes distintas no sirve). Guía: `docs/impresion-tablet.md`.
 
+Gaveta de dinero (`impresoras.abre_gaveta`, `GavetaService`): va conectada a la impresora de facturación y la abre un comando aparte
+(ESC p), nunca el papel. Abre al cobrar efectivo (no si cobra el motorista), al abrir turno y con entradas/salidas; una comanda, cuenta
+o reimpresión no. En la cola de la tablet vence a los 20 s. «Abrir gaveta» en la Caja de Mesas (y tocar «Cerrar caja») suma en
+`arqueos_caja.gaveta_sin_venta`, que el dueño ve en el arqueo. Un POS nuevo que cobre llama `pulsarGaveta()`. Con la impresora sin
+papel la app no la abre: se usa la llave.
+
 ### Documentos imprimibles
 
 Los documentos sin PDF propio usan `App\Support\DocumentoImprimible` (requisición/MI, compra,

@@ -208,6 +208,7 @@ class PuntoDeVentaTouch extends PuntoDeVenta
             return;
         }
 
+        $this->pulsarGaveta();
         Notification::make()->title("Turno abierto en {$caja->nombre}")->success()->send();
     }
 

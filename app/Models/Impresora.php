@@ -22,7 +22,7 @@ class Impresora extends Model
 
     protected $fillable = [
         'empresa_id', 'nombre', 'descripcion', 'tipo_conexion', 'ip', 'puerto',
-        'ancho_papel', 'modulo', 'predeterminada', 'activa', 'nombre_sistema',
+        'ancho_papel', 'modulo', 'predeterminada', 'activa', 'nombre_sistema', 'abre_gaveta',
     ];
 
     // Reflejan los defaults de la columna en la migración: sin esto, un Impresora::create() que
@@ -31,6 +31,7 @@ class Impresora extends Model
         'puerto' => 9100,
         'ancho_papel' => '80',
         'predeterminada' => false,
+        'abre_gaveta' => false,
         'activa' => true,
     ];
 
@@ -41,6 +42,7 @@ class Impresora extends Model
         'puerto' => 'integer',
         'predeterminada' => 'boolean',
         'activa' => 'boolean',
+        'abre_gaveta' => 'boolean',
     ];
 
     public function empresa(): BelongsTo

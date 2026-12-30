@@ -26,6 +26,7 @@ use App\Services\ArqueoCajaService;
 use App\Services\ComandaService;
 use App\Services\DeliveryService;
 use App\Services\ExtrasService;
+use App\Services\Impresion\GavetaService;
 use App\Services\Impresion\ImpresionComandaService;
 use App\Services\Impresion\ImpresionService;
 use App\Services\PlanoService;
@@ -702,6 +703,7 @@ class Mesas extends Page
         }
 
         $this->viendoCaja = false;
+        $this->pulsarGaveta();
         $this->abrirCobro();
         Notification::make()->title("Turno abierto en {$caja->nombre}")->success()->send();
     }
@@ -757,6 +759,19 @@ class Mesas extends Page
     }
 
     /** Valida lo contado (viene del navegador) y ejecuta sobre la caja propia; null = no se pudo y ya se avisó. */
+    /** Dar menudo o contar el dinero: abre sin cobrar, y queda anotado para el dueño. */
+    public function abrirGaveta(): void
+    {
+        $arqueo = $this->arqueo();
+
+        if ($arqueo === null || ! $this->puede('comandas.cobrar') || ! $this->tieneGaveta()) {
+            return;
+        }
+
+        $arqueo->increment('gaveta_sin_venta');
+        $this->pulsarGaveta();
+    }
+
     private function conMiCaja(array $billetes, mixed $total, callable $hacer): mixed
     {
         $arqueo = $this->arqueo();
@@ -863,6 +878,12 @@ class Mesas extends Page
         }
 
         $venta = $r['venta'];
+
+        // Antes que la factura, que puede esperar la firma del e-CF.
+        if (app(GavetaService::class)->tocaAbrirla($venta)) {
+            $this->pulsarGaveta();
+        }
+
         $previsualizar = ($this->arqueo()?->caja?->modo_impresion_pos ?? $this->empresa()->config()->modo_impresion_pos) === ModoImpresionPos::PREVISUALIZAR;
         $impresion = app(ImpresionService::class);
         $this->despachar(

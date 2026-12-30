@@ -25,6 +25,7 @@
         if (!r.ok || !res.ok) throw new Error(res.error || ('HTTP ' + r.status));
         if (d.avisarExito) aviso('Enviado a la impresora', res.impresora || '', 'success');
       } catch (err) {
+        if (d.silencioso) return;
         const sinAgente = err.name === 'AbortError' || err instanceof TypeError;
         aviso(
           sinAgente ? 'El agente de impresión no responde' : 'No se pudo imprimir',

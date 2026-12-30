@@ -9,6 +9,7 @@ use App\Enums\Modulo;
 use App\Filament\Concerns\RestringidoPorModulo;
 use App\Models\TrabajoImpresion;
 use App\Services\Impresion\ColaImpresionService;
+use App\Services\Impresion\GavetaService;
 use App\Support\MensajeError;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -65,7 +66,7 @@ class TrabajoImpresionResource extends Resource
             ])
             ->recordActions([
                 Action::make('reimprimir')->label('Reimprimir')->icon('heroicon-o-printer')
-                    ->visible(fn (TrabajoImpresion $record): bool => in_array($record->estado, [EstadoTrabajoImpresion::IMPRESO, EstadoTrabajoImpresion::VENCIDO, EstadoTrabajoImpresion::CANCELADO], true))
+                    ->visible(fn (TrabajoImpresion $record): bool => $record->datos !== base64_encode(GavetaService::PULSO) && in_array($record->estado, [EstadoTrabajoImpresion::IMPRESO, EstadoTrabajoImpresion::VENCIDO, EstadoTrabajoImpresion::CANCELADO], true))
                     ->action(function (TrabajoImpresion $record, $livewire): void {
                         try {
                             $r = app(ColaImpresionService::class)->reimprimir($record, auth()->user());

@@ -15,7 +15,7 @@ class ArqueoCaja extends Model
         'empresa_id', 'caja_id', 'user_id', 'fondo_inicial', 'abierto_en', 'cerrado_en', 'estado',
         'total_ventas_efectivo', 'total_ventas_tarjeta', 'total_ventas_transferencia',
         'efectivo_esperado', 'efectivo_contado', 'diferencia', 'notas',
-        'total_devoluciones_efectivo', 'total_entradas_efectivo', 'total_salidas_efectivo', 'conteo_billetes', 'primera_diferencia',
+        'total_devoluciones_efectivo', 'total_entradas_efectivo', 'total_salidas_efectivo', 'conteo_billetes', 'primera_diferencia', 'gaveta_sin_venta',
     ];
 
     protected $casts = [
@@ -33,6 +33,7 @@ class ArqueoCaja extends Model
         'total_entradas_efectivo' => 'decimal:2',
         'total_salidas_efectivo' => 'decimal:2',
         'primera_diferencia' => 'decimal:2',
+        'gaveta_sin_venta' => 'integer',
         'conteo_billetes' => 'array',
     ];
 

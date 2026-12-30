@@ -54,6 +54,7 @@ public class ProbarImpresor {
         int b;
         try {
             while ((b = e.read()) >= 0) {
+                if (b == 0x1b) { int q = e.read(); if (q == 0x70) { e.read(); e.read(); e.read(); decir("GAVETA ABRE"); continue; } papel.write(b); papel.write(q); continue; }
                 if (b == 0x10) {
                     int c = e.read();
                     int n = e.read();

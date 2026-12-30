@@ -7,6 +7,7 @@ namespace App\Filament\Concerns;
 use App\Enums\MotivoMovimientoCaja;
 use App\Services\ArqueoCajaService;
 use App\Services\AutorizacionSupervisorService;
+use App\Services\Impresion\GavetaService;
 use App\Support\MensajeError;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -94,11 +95,26 @@ trait RegistraMovimientosDeCaja
                     return;
                 }
 
+                $this->pulsarGaveta();
                 Notification::make()
                     ->title(($mov->esSalida() ? 'Salida' : 'Entrada').' de RD$ '.number_format((float) $mov->monto, 2).' registrada')
                     ->body($mov->motivo->etiqueta().' · '.$mov->concepto)
                     ->success()
                     ->send();
             });
+    }
+
+    public function tieneGaveta(): bool
+    {
+        return app(GavetaService::class)->impresora(auth()->user()) !== null;
+    }
+
+    protected function pulsarGaveta(): void
+    {
+        $evento = app(GavetaService::class)->abrir(auth()->user());
+
+        if ($evento !== null) {
+            $this->dispatch($evento[0], ...$evento[1]);
+        }
     }
 }

@@ -13,6 +13,7 @@ use App\Models\Impresora;
 use App\Models\Producto;
 use App\Models\SecuenciaNcf;
 use App\Models\User;
+use App\Services\Impresion\GavetaService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
@@ -153,5 +154,22 @@ class PuntoDeVentaImpresionTest extends TestCase
         // La venta se registró igual: un fallo de impresión nunca la afecta.
         $this->assertDatabaseCount('ventas', 1);
         $this->assertSame('4.000', $producto->fresh()->stock);
+    }
+
+    public function test_en_facturacion_la_gaveta_abre_al_abrir_caja_y_al_cobrar_en_efectivo(): void
+    {
+        Impresora::create(['nombre' => 'Caja USB', 'tipo_conexion' => TipoConexionImpresora::AGENTE, 'nombre_sistema' => 'POS-80C',
+            'modulo' => ModuloImpresion::FACTURACION, 'predeterminada' => true, 'abre_gaveta' => true]);
+        $this->habilitarSecuenciaNcfDeConsumo();
+        $pulso = fn (string $n, array $p) => base64_decode($p['datos']) === GavetaService::PULSO && $p['silencioso'];
+
+        $pantalla = Livewire::actingAs($this->vendedor())->test(PuntoDeVenta::class)
+            ->call('agregarProducto', $this->producto()->id)
+            ->call('abrirCaja', '500.00')->assertDispatched('imprimir-agente', $pulso)
+            ->call('cobrar')->assertDispatched('imprimir-agente', $pulso);
+
+        $eventos = collect($pantalla->effects['dispatches'])->where('name', 'imprimir-agente')->values();
+        $this->assertCount(2, $eventos, 'Gaveta y ticket.');
+        $this->assertStringContainsString('/ticket', $eventos[1]['params']['url']);
     }
 }

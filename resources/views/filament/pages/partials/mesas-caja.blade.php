@@ -13,7 +13,12 @@
       <div style="display:grid;gap:.6rem;padding:1rem">
         <p class="ms-gris">Abierta {{ $abierta->abierto_en->format('d/m/Y h:i A') }} con {{ 'RD$ '.number_format((float) $abierta->fondo_inicial, 2) }} de fondo.</p>
         @if ($this->puede('caja.movimientos'))<button type="button" class="ms-op" wire:click="mountAction('movimientoCaja')">Entrada o salida de efectivo</button>@endif
-        <button type="button" class="ms-op" x-on:click="vista = 'cerrar'">Cerrar caja</button>
+        @php $gaveta = $this->tieneGaveta(); @endphp
+        @if ($gaveta)
+          <button type="button" class="ms-op" wire:click="abrirGaveta" wire:loading.attr="disabled" wire:target="abrirGaveta">Abrir gaveta</button>
+          <p class="ms-gris">Queda anotado cada vez que se abre sin cobrar.</p>
+        @endif
+        <button type="button" class="ms-op" x-on:click="vista = 'cerrar'; @if ($gaveta) $wire.abrirGaveta() @endif">Cerrar caja</button>
       </div>
     </div>
   @endif

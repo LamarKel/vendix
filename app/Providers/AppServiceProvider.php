@@ -6,7 +6,23 @@ use App\Models\User;
 use App\Policies\ActivityPolicy;
 use App\Support\LicenciaSoloLectura;
 use App\Support\RegistroDeLentitud;
+use App\Support\RegistroDePermisos;
 use Filament\Events\TenantSet;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\KeyValue;
+use Filament\Forms\Components\MarkdownEditor;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Pages\BasePage;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
@@ -22,6 +38,7 @@ use Illuminate\Support\Number;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
+use Spatie\Permission\PermissionRegistrar;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -43,7 +60,9 @@ class AppServiceProvider extends ServiceProvider
         // Un candado por request: nunca debe sobrevivir de una request a la siguiente.
         $this->app->scoped(LicenciaSoloLectura::class);
 
-        //
+        // Caché de permisos completa, sin importar qué empresa esté abierta al armarla.
+        // Con extend() y no singleton(): el paquete registra el suyo en su boot() y lo pisaría.
+        $this->app->extend(PermissionRegistrar::class, fn ($original, $app) => $app->build(RegistroDePermisos::class));
     }
 
     /**
@@ -179,32 +198,32 @@ class AppServiceProvider extends ServiceProvider
      */
     private function densidadTipoErp(): void
     {
-        \Filament\Forms\Components\Field::configureUsing(function (\Filament\Forms\Components\Field $campo): void {
-            if ($campo instanceof \Filament\Forms\Components\Repeater
+        Field::configureUsing(function (Field $campo): void {
+            if ($campo instanceof Repeater
                 || $campo instanceof \Filament\Forms\Components\Builder
-                || $campo instanceof \Filament\Forms\Components\Toggle
-                || $campo instanceof \Filament\Forms\Components\Checkbox
-                || $campo instanceof \Filament\Forms\Components\CheckboxList
-                || $campo instanceof \Filament\Forms\Components\Radio
-                || $campo instanceof \Filament\Forms\Components\ToggleButtons
-                || $campo instanceof \Filament\Forms\Components\FileUpload
-                || $campo instanceof \Filament\Forms\Components\RichEditor
-                || $campo instanceof \Filament\Forms\Components\MarkdownEditor
-                || $campo instanceof \Filament\Forms\Components\KeyValue
-                || $campo instanceof \Filament\Forms\Components\Hidden) {
+                || $campo instanceof Toggle
+                || $campo instanceof Checkbox
+                || $campo instanceof CheckboxList
+                || $campo instanceof Radio
+                || $campo instanceof ToggleButtons
+                || $campo instanceof FileUpload
+                || $campo instanceof RichEditor
+                || $campo instanceof MarkdownEditor
+                || $campo instanceof KeyValue
+                || $campo instanceof Hidden) {
                 return;
             }
             // Sin etiqueta (celdas de tablas, buscadores): nada a la izquierda, o queda un hueco.
             $campo->inlineLabel(fn (): bool => ! $campo->isLabelHidden());
         });
 
-        \Filament\Infolists\Components\TextEntry::configureUsing(fn ($e) => $e->inlineLabel(fn (): bool => ! $e->isLabelHidden()));
+        TextEntry::configureUsing(fn ($e) => $e->inlineLabel(fn (): bool => ! $e->isLabelHidden()));
 
         // Fechas siempre día/mes/año: el selector nativo del navegador las muestra según el idioma
         // de Windows (a menudo mes/día), distinto de las tablas.
-        \Filament\Forms\Components\DateTimePicker::configureUsing(function ($campo): void {
+        DateTimePicker::configureUsing(function ($campo): void {
             $campo->native(false)->firstDayOfWeek(1)
-                ->displayFormat($campo instanceof \Filament\Forms\Components\DatePicker ? 'd/m/Y' : 'd/m/Y h:i A');
+                ->displayFormat($campo instanceof DatePicker ? 'd/m/Y' : 'd/m/Y h:i A');
         });
     }
 }

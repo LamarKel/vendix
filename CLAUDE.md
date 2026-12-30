@@ -35,6 +35,8 @@ la base de datos si los encuentra, para que no queden huérfanos.
   un rol, `EditRole::handleRecordUpdate()` preserva permisos que existan en la BD pero no estén
   en el catálogo, para evitar pérdida accidental de datos al hacer `syncPermissions()`.
 - `User::canAccessPanel()` exige tener al menos un rol.
+- La caché de permisos es una para todas las empresas: `App\Support\RegistroDePermisos` la arma sin el scope de empresa del panel.
+  Sin eso quedaba solo con los roles de la empresa abierta y los usuarios de las demás entraban sin ningún módulo.
 - El login de Filament trae rate limiting nativo (5 intentos antes de bloqueo temporal).
 
 ### Qué pantallas ve cada empresa

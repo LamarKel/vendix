@@ -248,7 +248,7 @@ class EmpresaResource extends Resource
 
                 TextColumn::make('users_count')
                     ->label('Usuarios')
-                    ->counts('users')
+                    ->counts(['users' => fn (Builder $query) => $query->withoutGlobalScopes()])
                     ->sortable(),
 
                 TextColumn::make('created_at')

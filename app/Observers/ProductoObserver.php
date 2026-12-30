@@ -6,6 +6,7 @@ namespace App\Observers;
 
 use App\Enums\TipoNotificacion;
 use App\Models\Producto;
+use App\Models\ProductoPresentacion;
 use App\Services\InventarioService;
 use App\Services\NotificacionService;
 use Filament\Notifications\Notification;
@@ -22,6 +23,14 @@ class ProductoObserver
 
     public function updated(Producto $producto): void
     {
+        // La presentación base es el mismo producto: cobra el precio nuevo, venga de la ficha, de
+        // importar o del precio sugerido de una compra.
+        if ($producto->wasChanged('precio')) {
+            ProductoPresentacion::withoutGlobalScopes()
+                ->where('producto_id', $producto->id)->where('es_base', true)
+                ->update(['precio' => $producto->precio, 'updated_at' => now()]);
+        }
+
         if (! $producto->wasChanged('stock')) {
             return;
         }

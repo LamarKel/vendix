@@ -139,6 +139,8 @@ la tabla maestra `descuentos` (los marcados `en_pos`), y solo con el PIN de un s
 
 Precio que vale en el POS, en este orden: lista de precio del cliente seleccionado (solo unidad
 base, lista activa y de la misma empresa) → precio de la presentación → precio del producto.
+`productos.precio` y el de la presentación base son el MISMO precio: se escribe solo en el producto (pestaña Precios) y
+`ProductoObserver` lo pasa a la base; en Presentaciones el de la base sale bloqueado.
 
 ### Rendimiento, logs y límites de uso
 

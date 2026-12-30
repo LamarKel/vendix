@@ -24,6 +24,16 @@ class ProductoPresentacion extends Model
         'activa' => 'boolean',
     ];
 
+    protected static function booted(): void
+    {
+        // La base sin precio toma el del producto: si no, la caja la vendía a RD$0.
+        static::saving(function (self $presentacion): void {
+            if ($presentacion->es_base && (float) $presentacion->precio === 0.0) {
+                $presentacion->precio = Producto::withoutGlobalScopes()->whereKey($presentacion->producto_id)->value('precio') ?? 0;
+            }
+        });
+    }
+
     public function empresa(): BelongsTo
     {
         return $this->belongsTo(Empresa::class);

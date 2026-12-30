@@ -6,6 +6,7 @@ use App\Enums\TasaItbis;
 use App\Enums\TipoProducto;
 use App\Enums\TipoVenta;
 use App\Filament\Resources\ProductoResource\Pages\CreateProducto;
+use App\Filament\Resources\ProductoResource\Pages\EditProducto;
 use App\Filament\Resources\ProductoResource\Pages\ListProductos;
 use App\Models\Producto;
 use App\Models\User;
@@ -156,5 +157,27 @@ class ProductoPresentacionesTest extends TestCase
             ->searchTable('750103')
             ->assertCanSeeTableRecords([$producto])
             ->assertCanNotSeeTableRecords([$otro]);
+    }
+
+    /** El precio se pone en la pestaña Precios; la base no puede quedarse en 0 ni con el viejo. */
+    public function test_el_precio_del_producto_es_el_de_la_presentacion_base(): void
+    {
+        $usuario = $this->usuarioConPermiso();
+        Livewire::actingAs($usuario)->test(CreateProducto::class)
+            ->fillForm($this->datosBaseProducto(['codigo' => 'REF-1', 'tipo_venta' => TipoVenta::CONTABLE->value, 'precio' => 100]))
+            ->call('create')->assertHasNoFormErrors();
+
+        $producto = Producto::where('codigo', 'REF-1')->sole();
+        $this->assertSame('100.00', $producto->presentacionBase()->precio);
+
+        Livewire::actingAs($usuario)->test(EditProducto::class, ['record' => $producto->id])
+            ->fillForm(['precio' => 125])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame('125.00', $producto->fresh()->precio);
+        $this->assertSame('125.00', $producto->presentacionBase()->precio);
+
+        // Por fuera de la ficha (importar, precio sugerido de una compra).
+        $producto->fresh()->update(['precio' => 130]);
+        $this->assertSame('130.00', $producto->presentacionBase()->precio);
     }
 }

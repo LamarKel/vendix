@@ -17,6 +17,9 @@ use App\Models\Categoria;
 use App\Models\Producto;
 use App\Services\CostoPrecioService;
 use App\Services\InventarioService;
+use App\Services\LocalidadService;
+use App\Services\RequisicionService;
+use App\Support\ExistenciaVisible;
 use App\Support\MensajeError;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -29,11 +32,11 @@ use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -78,318 +81,331 @@ class ProductoResource extends Resource
                     ->columnSpanFull()
                     ->persistTabInQueryString()
                     ->tabs([
-                Tab::make('General')
-                    ->icon('heroicon-o-identification')
-                    ->columns(2)
-                    ->components([
-                        TextInput::make('codigo')
-                            ->label('Código')
-                            ->required()
-                            ->unique(ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
-                            ->validationMessages(['unique' => 'Ya existe un producto con este código.'])
-                            ->maxLength(50),
-
-                        TextInput::make('codigo_barra')
-                            ->label('Código de barras')
-                            ->helperText('Escanea o escribe el código de barras.')
-                            ->unique(ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
-                            ->validationMessages(['unique' => 'Ya existe un producto con este código de barras.'])
-                            ->maxLength(50),
-
-                        TextInput::make('nombre')
-                            ->label('Nombre')
-                            ->required()
-                            ->maxLength(255),
-
-                        Select::make('tipo')
-                            ->label('Tipo')
-                            ->options([
-                                TipoProducto::PRODUCTO->value => 'Producto',
-                                TipoProducto::SERVICIO->value => 'Servicio',
-                            ])
-                            ->required()
-                            ->default(TipoProducto::PRODUCTO->value),
-
-                        Select::make('tipo_venta')
-                            ->label('Tipo de venta')
-                            ->options([
-                                TipoVenta::CONTABLE->value => TipoVenta::CONTABLE->etiqueta(),
-                                TipoVenta::PESADO->value => TipoVenta::PESADO->etiqueta(),
-                            ])
-                            ->required()
-                            ->default(TipoVenta::CONTABLE->value)
-                            ->live()
-                            ->afterStateUpdated(function (Get $get, callable $set, ?string $state): void {
-                                if ($state === TipoVenta::PESADO->value) {
-                                    $set('unidad_base', $get('unidad_base') === 'unidad' ? 'libra' : $get('unidad_base'));
-
-                                    return;
-                                }
-
-                                $set('unidad_base', 'unidad');
-                                $set('precio_por_peso', null);
-                            }),
-
-                        Select::make('unidad_base')
-                            ->label('Unidad de peso')
-                            ->options([
-                                'libra' => 'Libra (lb)',
-                                'kilogramo' => 'Kilogramo (kg)',
-                            ])
-                            ->required()
-                            ->default('libra')
-                            ->visible(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value),
-
-                        Select::make('categoria_id')
-                            ->label('Categoría')
-                            // Scope manual obligatorio — Filament NO aplica tenant scope dentro de
-                            // ->relationship(), ni siquiera dentro de su propio Resource.
-                            ->relationship('categoria', 'nombre', modifyQueryUsing: fn (Builder $query) => $query->where('empresa_id', Filament::getTenant()->id))
-                            ->searchable()
-                            ->preload()
-                            ->live()
-                            ->nullable(),
-
-                        Textarea::make('descripcion')
-                            ->label('Descripción')
-                            ->rows(2)
-                            ->columnSpanFull(),
-
-                        FileUpload::make('imagen')
-                            ->label('Foto del producto')
-                            ->image()
-                            ->imageEditor()
-                            ->directory('productos')
-                            ->disk('public')
-                            ->maxSize(2048) // 2 MB
-                            ->imageResizeMode('cover')
-                            ->imageCropAspectRatio('1:1')
-                            ->imageResizeTargetWidth('400')
-                            ->imageResizeTargetHeight('400')
-                            ->columnSpanFull(),
-                    ]),
-
-                Tab::make('Precios')
-                    ->icon('heroicon-o-currency-dollar')
-                    ->columns(2)
-                    ->components([
-                        TextInput::make('precio')
-                            ->label('Precio de venta')
-                            ->numeric()
-                            ->prefix('RD$')
-                            ->minValue(0)
-                            ->default(0)
-                            ->live()
-                            ->required(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value)
-                            ->hidden(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value)
-                            ->helperText('Precio de la presentación base (factor 1); las demás presentaciones tienen su propio precio.'),
-
-                        TextInput::make('precio_por_peso')
-                            ->label('Precio por unidad de peso')
-                            ->numeric()
-                            ->prefix('RD$')
-                            ->minValue(0)
-                            ->required(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value)
-                            ->visible(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value),
-
-                        TextInput::make('costo')
-                            ->label('Costo')
-                            ->numeric()
-                            ->prefix('RD$')
-                            ->minValue(0)
-                            ->default(0)
-                            ->live(onBlur: true)
-                            ->helperText(fn (): string => match (Filament::getTenant()->config()->metodo_costo) {
-                                MetodoCosto::MANUAL => 'Sin ITBIS. Método manual: las compras no cambian este costo.',
-                                MetodoCosto::ULTIMA_COMPRA => 'Sin ITBIS. Se actualiza con cada compra (costo de la última compra).',
-                                MetodoCosto::PROMEDIO_PONDERADO => 'Sin ITBIS. Se recalcula con cada compra (promedio ponderado).',
-                            })
-                            ->visible(fn (): bool => auth()->user()?->can('productos.ver_costo') ?? false),
-
-                        TextInput::make('margen_ganancia')
-                            ->label('% de ganancia')
-                            ->numeric()
-                            ->minValue(0)
-                            ->maxValue(1000)
-                            ->suffix('%')
-                            ->live(onBlur: true)
-                            ->placeholder(function (Get $get): string {
-                                $margenCategoria = self::categoriaDelFormulario($get)?->margen_ganancia;
-
-                                return $margenCategoria !== null ? "{$margenCategoria} % (de la categoría)" : 'Sin porcentaje';
-                            })
-                            ->helperText('Sobre el costo. Vacío = usa el de la categoría.')
-                            ->visible(fn (): bool => auth()->user()?->can('productos.ver_costo') ?? false),
-
-                        TextEntry::make('precio_sugerido_preview')
-                            ->label('Precio sugerido')
-                            ->visible(fn (): bool => auth()->user()?->can('productos.ver_costo') ?? false)
-                            ->state(function (Get $get): string {
-                                $tipoVenta = TipoVenta::tryFrom((string) $get('tipo_venta'));
-                                $tasa = TasaItbis::tryFrom((string) $get('tasa_itbis'));
-
-                                if ($tasa === null) {
-                                    return '—';
-                                }
-
-                                $producto = new Producto([
-                                    'costo' => filled($get('costo')) ? $get('costo') : 0,
-                                    'margen_ganancia' => filled($get('margen_ganancia')) ? $get('margen_ganancia') : null,
-                                    'tasa_itbis' => $tasa,
-                                    'tipo_venta' => $tipoVenta ?? TipoVenta::CONTABLE,
-                                ]);
-                                $producto->setRelation('categoria', self::categoriaDelFormulario($get));
-
-                                $sugerido = app(CostoPrecioService::class)->precioSugerido($producto, Filament::getTenant());
-
-                                return $sugerido === null ? 'Sin porcentaje de ganancia o sin costo' : 'RD$ '.number_format((float) $sugerido, 2);
-                            }),
-
-                        Select::make('tasa_itbis')
-                            ->label('Tasa ITBIS')
-                            ->options([
-                                TasaItbis::DIECIOCHO->value => '18 %',
-                                TasaItbis::DIECISEIS->value => '16 %',
-                                TasaItbis::CERO->value => '0 %',
-                                TasaItbis::EXENTO->value => 'Exento',
-                            ])
-                            ->required()
-                            ->default(TasaItbis::DIECIOCHO->value),
-                    ]),
-
-                Tab::make('Presentaciones')
-                    ->icon('heroicon-o-squares-2x2')
-                    ->visible(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value)
-                    ->components([
-                        Text::make('Unidad, six-pack, caja… cada una con su código de barras y su precio. El factor es cuántas unidades base trae (la base tiene factor 1); el stock siempre se lleva en la unidad base.')
-                            ->color('gray')
-                            ->columnSpanFull(),
-                        Repeater::make('presentaciones')
-                            ->relationship()
-                            ->hiddenLabel()
-                            ->table([
-                                Repeater\TableColumn::make('Nombre')->markAsRequired(),
-                                Repeater\TableColumn::make('Factor')->markAsRequired()->width('110px'),
-                                Repeater\TableColumn::make('Código de barras'),
-                                Repeater\TableColumn::make('Precio')->markAsRequired()->width('170px'),
-                                Repeater\TableColumn::make('Base')->width('70px'),
-                                Repeater\TableColumn::make('Activa')->width('70px'),
-                            ])
-                            ->schema([
-                                TextInput::make('nombre')
-                                    ->hiddenLabel()
-                                    ->placeholder('Unidad, Six-pack, Caja…')
+                        Tab::make('General')
+                            ->icon('heroicon-o-identification')
+                            ->columns(2)
+                            ->components([
+                                TextInput::make('codigo')
+                                    ->label('Código')
                                     ->required()
+                                    ->unique(ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
+                                    ->validationMessages(['unique' => 'Ya existe un producto con este código.'])
                                     ->maxLength(50),
 
-                                TextInput::make('factor')
-                                    ->hiddenLabel()
-                                    ->numeric()
-                                    ->required()
-                                    ->minValue(0.001)
-                                    ->default(1)
-                                    ->live(onBlur: true),
-
                                 TextInput::make('codigo_barra')
-                                    ->hiddenLabel()
-                                    ->maxLength(50)
-                                    ->distinct()
-                                    ->unique(
-                                        table: 'producto_presentaciones',
-                                        column: 'codigo_barra',
-                                        ignoreRecord: true,
-                                        modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id),
-                                    )
-                                    ->validationMessages([
-                                        'distinct' => 'Este código de barras ya se usó en otra presentación de este producto.',
-                                        'unique' => 'Ya existe otra presentación (de cualquier producto de esta empresa) con este código de barras.',
-                                    ]),
+                                    ->label('Código de barras')
+                                    ->helperText('Escanea o escribe el código de barras.')
+                                    ->unique(ignoreRecord: true, modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id))
+                                    ->validationMessages(['unique' => 'Ya existe un producto con este código de barras.'])
+                                    ->maxLength(50),
 
+                                TextInput::make('nombre')
+                                    ->label('Nombre')
+                                    ->required()
+                                    ->maxLength(255),
+
+                                Select::make('tipo')
+                                    ->label('Tipo')
+                                    ->options([
+                                        TipoProducto::PRODUCTO->value => 'Producto',
+                                        TipoProducto::SERVICIO->value => 'Servicio',
+                                    ])
+                                    ->required()
+                                    ->default(TipoProducto::PRODUCTO->value),
+
+                                Select::make('tipo_venta')
+                                    ->label('Tipo de venta')
+                                    ->options([
+                                        TipoVenta::CONTABLE->value => TipoVenta::CONTABLE->etiqueta(),
+                                        TipoVenta::PESADO->value => TipoVenta::PESADO->etiqueta(),
+                                    ])
+                                    ->required()
+                                    ->default(TipoVenta::CONTABLE->value)
+                                    ->live()
+                                    ->afterStateUpdated(function (Get $get, callable $set, ?string $state): void {
+                                        if ($state === TipoVenta::PESADO->value) {
+                                            $set('unidad_base', $get('unidad_base') === 'unidad' ? 'libra' : $get('unidad_base'));
+
+                                            return;
+                                        }
+
+                                        $set('unidad_base', 'unidad');
+                                        $set('precio_por_peso', null);
+                                    }),
+
+                                Select::make('unidad_base')
+                                    ->label('Unidad de peso')
+                                    ->options([
+                                        'libra' => 'Libra (lb)',
+                                        'kilogramo' => 'Kilogramo (kg)',
+                                    ])
+                                    ->required()
+                                    ->default('libra')
+                                    ->visible(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value),
+
+                                Select::make('categoria_id')
+                                    ->label('Categoría')
+                                    // Scope manual obligatorio — Filament NO aplica tenant scope dentro de
+                                    // ->relationship(), ni siquiera dentro de su propio Resource.
+                                    ->relationship('categoria', 'nombre', modifyQueryUsing: fn (Builder $query) => $query->where('empresa_id', Filament::getTenant()->id))
+                                    ->searchable()
+                                    ->preload()
+                                    ->live()
+                                    ->nullable(),
+
+                                Textarea::make('descripcion')
+                                    ->label('Descripción')
+                                    ->rows(2)
+                                    ->columnSpanFull(),
+
+                                FileUpload::make('imagen')
+                                    ->label('Foto del producto')
+                                    ->image()
+                                    ->imageEditor()
+                                    ->directory('productos')
+                                    ->disk('public')
+                                    ->maxSize(2048) // 2 MB
+                                    ->imageResizeMode('cover')
+                                    ->imageCropAspectRatio('1:1')
+                                    ->imageResizeTargetWidth('400')
+                                    ->imageResizeTargetHeight('400')
+                                    ->columnSpanFull(),
+                            ]),
+
+                        Tab::make('Precios')
+                            ->icon('heroicon-o-currency-dollar')
+                            ->columns(2)
+                            ->components([
                                 TextInput::make('precio')
-                                    ->hiddenLabel()
+                                    ->label('Precio de venta')
                                     ->numeric()
                                     ->prefix('RD$')
-                                    ->required()
                                     ->minValue(0)
-                                    // Sugerido (base × factor) como texto de fondo: no ocupa una línea.
-                                    ->placeholder(fn (Get $get): string => number_format((float) ($get('../../precio') ?? 0) * (float) ($get('factor') ?? 0), 2)),
+                                    ->default(0)
+                                    ->live(onBlur: true)
+                                    // Un solo precio: la presentación base muestra y guarda este mismo.
+                                    ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                        foreach ($get('presentaciones') ?? [] as $clave => $fila) {
+                                            if ($fila['es_base'] ?? false) {
+                                                $set("presentaciones.{$clave}.precio", $state);
+                                            }
+                                        }
+                                    })
+                                    ->required(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value)
+                                    ->hidden(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value)
+                                    ->helperText('El que se cobra. Si vende por tamaños o cajas, el precio de cada una va en Presentaciones.'),
 
-                                Toggle::make('es_base')
+                                TextInput::make('precio_por_peso')
+                                    ->label('Precio por unidad de peso')
+                                    ->numeric()
+                                    ->prefix('RD$')
+                                    ->minValue(0)
+                                    ->required(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value)
+                                    ->visible(fn (Get $get): bool => $get('tipo_venta') === TipoVenta::PESADO->value),
+
+                                TextInput::make('costo')
+                                    ->label('Costo')
+                                    ->numeric()
+                                    ->prefix('RD$')
+                                    ->minValue(0)
+                                    ->default(0)
+                                    ->live(onBlur: true)
+                                    ->helperText(fn (): string => match (Filament::getTenant()->config()->metodo_costo) {
+                                        MetodoCosto::MANUAL => 'Sin ITBIS. Método manual: las compras no cambian este costo.',
+                                        MetodoCosto::ULTIMA_COMPRA => 'Sin ITBIS. Se actualiza con cada compra (costo de la última compra).',
+                                        MetodoCosto::PROMEDIO_PONDERADO => 'Sin ITBIS. Se recalcula con cada compra (promedio ponderado).',
+                                    })
+                                    ->visible(fn (): bool => auth()->user()?->can('productos.ver_costo') ?? false),
+
+                                TextInput::make('margen_ganancia')
+                                    ->label('% de ganancia')
+                                    ->numeric()
+                                    ->minValue(0)
+                                    ->maxValue(1000)
+                                    ->suffix('%')
+                                    ->live(onBlur: true)
+                                    ->placeholder(function (Get $get): string {
+                                        $margenCategoria = self::categoriaDelFormulario($get)?->margen_ganancia;
+
+                                        return $margenCategoria !== null ? "{$margenCategoria} % (de la categoría)" : 'Sin porcentaje';
+                                    })
+                                    ->helperText('Sobre el costo. Vacío = usa el de la categoría.')
+                                    ->visible(fn (): bool => auth()->user()?->can('productos.ver_costo') ?? false),
+
+                                TextEntry::make('precio_sugerido_preview')
+                                    ->label('Precio sugerido')
+                                    ->visible(fn (): bool => auth()->user()?->can('productos.ver_costo') ?? false)
+                                    ->state(function (Get $get): string {
+                                        $tipoVenta = TipoVenta::tryFrom((string) $get('tipo_venta'));
+                                        $tasa = TasaItbis::tryFrom((string) $get('tasa_itbis'));
+
+                                        if ($tasa === null) {
+                                            return '—';
+                                        }
+
+                                        $producto = new Producto([
+                                            'costo' => filled($get('costo')) ? $get('costo') : 0,
+                                            'margen_ganancia' => filled($get('margen_ganancia')) ? $get('margen_ganancia') : null,
+                                            'tasa_itbis' => $tasa,
+                                            'tipo_venta' => $tipoVenta ?? TipoVenta::CONTABLE,
+                                        ]);
+                                        $producto->setRelation('categoria', self::categoriaDelFormulario($get));
+
+                                        $sugerido = app(CostoPrecioService::class)->precioSugerido($producto, Filament::getTenant());
+
+                                        return $sugerido === null ? 'Sin porcentaje de ganancia o sin costo' : 'RD$ '.number_format((float) $sugerido, 2);
+                                    }),
+
+                                Select::make('tasa_itbis')
+                                    ->label('Tasa ITBIS')
+                                    ->options([
+                                        TasaItbis::DIECIOCHO->value => '18 %',
+                                        TasaItbis::DIECISEIS->value => '16 %',
+                                        TasaItbis::CERO->value => '0 %',
+                                        TasaItbis::EXENTO->value => 'Exento',
+                                    ])
+                                    ->required()
+                                    ->default(TasaItbis::DIECIOCHO->value),
+                            ]),
+
+                        Tab::make('Presentaciones')
+                            ->icon('heroicon-o-squares-2x2')
+                            ->visible(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value)
+                            ->components([
+                                Text::make('Unidad, six-pack, caja… cada una con su código de barras y su precio (el de la base se pone en la pestaña Precios). El factor es cuántas unidades base trae (la base tiene factor 1); el stock siempre se lleva en la unidad base.')
+                                    ->color('gray')
+                                    ->columnSpanFull(),
+                                Repeater::make('presentaciones')
+                                    ->relationship()
                                     ->hiddenLabel()
+                                    ->table([
+                                        Repeater\TableColumn::make('Nombre')->markAsRequired(),
+                                        Repeater\TableColumn::make('Factor')->markAsRequired()->width('110px'),
+                                        Repeater\TableColumn::make('Código de barras'),
+                                        Repeater\TableColumn::make('Precio')->markAsRequired()->width('170px'),
+                                        Repeater\TableColumn::make('Base')->width('70px'),
+                                        Repeater\TableColumn::make('Activa')->width('70px'),
+                                    ])
+                                    ->schema([
+                                        TextInput::make('nombre')
+                                            ->hiddenLabel()
+                                            ->placeholder('Unidad, Six-pack, Caja…')
+                                            ->required()
+                                            ->maxLength(50),
+
+                                        TextInput::make('factor')
+                                            ->hiddenLabel()
+                                            ->numeric()
+                                            ->required()
+                                            ->minValue(0.001)
+                                            ->default(1)
+                                            ->live(onBlur: true),
+
+                                        TextInput::make('codigo_barra')
+                                            ->hiddenLabel()
+                                            ->maxLength(50)
+                                            ->distinct()
+                                            ->unique(
+                                                table: 'producto_presentaciones',
+                                                column: 'codigo_barra',
+                                                ignoreRecord: true,
+                                                modifyRuleUsing: fn ($rule) => $rule->where('empresa_id', Filament::getTenant()->id),
+                                            )
+                                            ->validationMessages([
+                                                'distinct' => 'Este código de barras ya se usó en otra presentación de este producto.',
+                                                'unique' => 'Ya existe otra presentación (de cualquier producto de esta empresa) con este código de barras.',
+                                            ]),
+
+                                        TextInput::make('precio')
+                                            ->hiddenLabel()
+                                            ->numeric()
+                                            ->prefix('RD$')
+                                            ->required()
+                                            ->minValue(0)
+                                            // El de la base es el «Precio de venta» de la pestaña Precios.
+                                            ->disabled(fn (Get $get): bool => (bool) $get('es_base'))
+                                            ->dehydrated()
+                                            ->dehydrateStateUsing(fn (Get $get, mixed $state): mixed => $get('es_base') ? ($get('../../precio') ?? $state) : $state)
+                                            // Sugerido (base × factor) como texto de fondo: no ocupa una línea.
+                                            ->placeholder(fn (Get $get): string => number_format((float) ($get('../../precio') ?? 0) * (float) ($get('factor') ?? 0), 2)),
+
+                                        Toggle::make('es_base')
+                                            ->hiddenLabel()
+                                            ->default(false)
+                                            ->live()
+                                            ->afterStateUpdated(fn (Get $get, Set $set, mixed $state) => $state ? $set('precio', $get('../../precio')) : null),
+
+                                        Toggle::make('activa')
+                                            ->hiddenLabel()
+                                            ->default(true),
+                                    ])
+                                    ->defaultItems(1)
+                                    ->default([
+                                        ['nombre' => 'Unidad', 'factor' => 1, 'precio' => 0, 'es_base' => true, 'activa' => true],
+                                    ])
+                                    ->minItems(1)
+                                    ->addActionLabel('Agregar presentación')
+                                    ->mutateRelationshipDataBeforeCreateUsing(
+                                        fn (array $data): array => [...$data, 'empresa_id' => Filament::getTenant()->id],
+                                    )
+                                    ->rule(static function () {
+                                        return function (string $attribute, mixed $value, \Closure $fail): void {
+                                            $items = collect($value ?? []);
+                                            $bases = $items->filter(fn ($item) => (bool) ($item['es_base'] ?? false));
+
+                                            if ($bases->count() !== 1) {
+                                                $fail('Debe haber exactamente una presentación marcada como base.');
+
+                                                return;
+                                            }
+
+                                            if ((float) ($bases->first()['factor'] ?? 0) !== 1.0) {
+                                                $fail('La presentación marcada como base debe tener factor 1.');
+                                            }
+                                        };
+                                    })
+                                    ->columnSpanFull(),
+                            ]),
+
+                        Tab::make('Restaurante')
+                            ->icon('heroicon-o-building-storefront')
+                            ->visible(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value && Filament::getTenant()->tieneModulo(Modulo::RESTAURANTE))
+                            ->components(RestauranteProducto::campos()),
+
+                        Tab::make('Inventario')
+                            ->icon('heroicon-o-archive-box')
+                            ->columns(2)
+                            ->components([
+                                Toggle::make('controla_stock')
+                                    ->label('Controla stock')
                                     ->default(false)
-                                    ->live(),
+                                    ->live()
+                                    ->disabled(fn (?Producto $record): bool => (bool) $record?->partes()->exists())
+                                    ->helperText(fn (?Producto $record): ?string => $record?->partes()->exists() ? 'Es un combo o tiene receta: rebaja lo que lleva, no una existencia propia.' : null)
+                                    ->columnSpanFull(),
 
-                                Toggle::make('activa')
-                                    ->hiddenLabel()
-                                    ->default(true),
-                            ])
-                            ->defaultItems(1)
-                            ->default([
-                                ['nombre' => 'Unidad', 'factor' => 1, 'precio' => 0, 'es_base' => true, 'activa' => true],
-                            ])
-                            ->minItems(1)
-                            ->addActionLabel('Agregar presentación')
-                                                        ->mutateRelationshipDataBeforeCreateUsing(
-                                fn (array $data): array => [...$data, 'empresa_id' => Filament::getTenant()->id],
-                            )
-                            ->rule(static function () {
-                                return function (string $attribute, mixed $value, \Closure $fail): void {
-                                    $items = collect($value ?? []);
-                                    $bases = $items->filter(fn ($item) => (bool) ($item['es_base'] ?? false));
+                                // Solo lectura: el stock se mueve exclusivamente vía InventarioService
+                                // (acción "Ajustar stock", ventas, compras), nunca editando este campo a mano.
+                                TextInput::make('stock')
+                                    ->label('Stock actual')
+                                    ->numeric()
+                                    ->default(0)
+                                    ->disabled()
+                                    ->dehydrated(false)
+                                    ->hidden(fn (Get $get): bool => ! $get('controla_stock')),
 
-                                    if ($bases->count() !== 1) {
-                                        $fail('Debe haber exactamente una presentación marcada como base.');
+                                TextInput::make('stock_minimo')
+                                    ->label('Stock mínimo')
+                                    ->numeric()
+                                    ->minValue(0)
+                                    ->default(0)
+                                    ->hidden(fn (Get $get): bool => ! $get('controla_stock')),
 
-                                        return;
-                                    }
-
-                                    if ((float) ($bases->first()['factor'] ?? 0) !== 1.0) {
-                                        $fail('La presentación marcada como base debe tener factor 1.');
-                                    }
-                                };
-                            })
-                            ->columnSpanFull(),
-                    ]),
-
-                Tab::make('Restaurante')
-                    ->icon('heroicon-o-building-storefront')
-                    ->visible(fn (Get $get): bool => $get('tipo_venta') !== TipoVenta::PESADO->value && Filament::getTenant()->tieneModulo(Modulo::RESTAURANTE))
-                    ->components(RestauranteProducto::campos()),
-
-                Tab::make('Inventario')
-                    ->icon('heroicon-o-archive-box')
-                    ->columns(2)
-                    ->components([
-                        Toggle::make('controla_stock')
-                            ->label('Controla stock')
-                            ->default(false)
-                            ->live()
-                            ->disabled(fn (?Producto $record): bool => (bool) $record?->partes()->exists())
-                            ->helperText(fn (?Producto $record): ?string => $record?->partes()->exists() ? 'Es un combo o tiene receta: rebaja lo que lleva, no una existencia propia.' : null)
-                            ->columnSpanFull(),
-
-                        // Solo lectura: el stock se mueve exclusivamente vía InventarioService
-                        // (acción "Ajustar stock", ventas, compras), nunca editando este campo a mano.
-                        TextInput::make('stock')
-                            ->label('Stock actual')
-                            ->numeric()
-                            ->default(0)
-                            ->disabled()
-                            ->dehydrated(false)
-                            ->hidden(fn (Get $get): bool => ! $get('controla_stock')),
-
-                        TextInput::make('stock_minimo')
-                            ->label('Stock mínimo')
-                            ->numeric()
-                            ->minValue(0)
-                            ->default(0)
-                            ->hidden(fn (Get $get): bool => ! $get('controla_stock')),
-
-                        Toggle::make('activo')
-                            ->label('Activo')
-                            ->default(true)
-                            ->columnSpanFull(),
-                    ]),
+                                Toggle::make('activo')
+                                    ->label('Activo')
+                                    ->default(true)
+                                    ->columnSpanFull(),
+                            ]),
                     ]),
             ]);
     }
@@ -510,7 +526,7 @@ class ProductoResource extends Resource
                 ->visible(fn (Producto $record): bool => $record->controla_stock && (auth()->user()?->can('inventario.ver_localidades') || auth()->user()?->can('productos.ver')))
                 ->modalHeading(fn (Producto $record) => "Existencias — {$record->nombre}")
                 ->modalContent(fn (Producto $record) => view('filament.modales.existencias-producto', [
-                    'datos' => \App\Support\ExistenciaVisible::paraProducto($record, auth()->user(), Filament::getTenant()),
+                    'datos' => ExistenciaVisible::paraProducto($record, auth()->user(), Filament::getTenant()),
                 ]))
                 ->modalSubmitAction(false)
                 ->modalCancelActionLabel('Cerrar'),
@@ -531,9 +547,9 @@ class ProductoResource extends Resource
                     Select::make('localidad_id')
                         ->label('Localidad')
                         ->helperText('Solo las localidades de tu sucursal.')
-                        ->options(fn () => array_replace([], ...array_values(\App\Filament\Resources\RequisicionResource::opcionesLocalidades(soloMiSucursal: true))))
-                        ->default(fn () => app(\App\Services\LocalidadService::class)->localidadDeVenta(
-                            app(\App\Services\LocalidadService::class)->sucursalDe(Filament::getTenant(), auth()->user())
+                        ->options(fn () => array_replace([], ...array_values(RequisicionResource::opcionesLocalidades(soloMiSucursal: true))))
+                        ->default(fn () => app(LocalidadService::class)->localidadDeVenta(
+                            app(LocalidadService::class)->sucursalDe(Filament::getTenant(), auth()->user())
                         )->id)
                         ->required(),
 
@@ -551,10 +567,10 @@ class ProductoResource extends Resource
                     try {
                         // La localidad viene del formulario: se revalida empresa y sucursal.
                         $localidad = filled($data['localidad_id'] ?? null)
-                            ? app(\App\Services\LocalidadService::class)->localidadDeEmpresa(Filament::getTenant(), (int) $data['localidad_id'])
+                            ? app(LocalidadService::class)->localidadDeEmpresa(Filament::getTenant(), (int) $data['localidad_id'])
                             : null;
 
-                        if ($localidad !== null && ! app(\App\Services\RequisicionService::class)->esDeSuSucursal(auth()->user(), $localidad)) {
+                        if ($localidad !== null && ! app(RequisicionService::class)->esDeSuSucursal(auth()->user(), $localidad)) {
                             throw new \RuntimeException('No puedes ajustar una localidad de otra sucursal.');
                         }
 

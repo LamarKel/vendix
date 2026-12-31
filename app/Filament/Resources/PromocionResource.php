@@ -11,12 +11,14 @@ use App\Filament\Resources\PromocionResource\Pages;
 use App\Models\Producto;
 use App\Models\Promocion;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -96,6 +98,26 @@ class PromocionResource extends Resource
                 ->native(false)
                 ->afterOrEqual('fecha_inicio'),
 
+            CheckboxList::make('dias')
+                ->label('Días de la semana')
+                ->options(Promocion::DIAS)
+                ->columns(4)
+                ->helperText('Sin marcar ninguno, vale todos los días.')
+                ->columnSpanFull(),
+
+            TimePicker::make('hora_inicio')
+                ->label('Desde las')
+                ->seconds(false)
+                ->requiredWith('hora_fin')
+                ->helperText('Para un happy hour. Vacío = todo el día.'),
+
+            TimePicker::make('hora_fin')
+                ->label('Hasta las')
+                ->seconds(false)
+                ->requiredWith('hora_inicio')
+                ->different('hora_inicio')
+                ->helperText('Vale por la hora en que se pide, aunque se cobre después. Puede pasar de medianoche.'),
+
             Select::make('productos')
                 ->label('Productos incluidos')
                 ->helperText('Seleccione los productos a los que aplica esta promoción.')
@@ -139,10 +161,10 @@ class PromocionResource extends Resource
                             return '—';
                         }
                         if ($record->tipo === TipoPromocion::PORCENTAJE) {
-                            return $state . '%';
+                            return $state.'%';
                         }
 
-                        return 'RD$ ' . number_format((float) $state, 2);
+                        return 'RD$ '.number_format((float) $state, 2);
                     })
                     ->sortable(),
 
@@ -156,9 +178,13 @@ class PromocionResource extends Resource
                     ->date('d/m/Y')
                     ->sortable(),
 
+                TextColumn::make('cuando')
+                    ->label('Días y horas')
+                    ->state(fn (Promocion $record): string => $record->cuandoTexto()),
+
                 IconColumn::make('vigente')
-                    ->label('Vigente')
-                    ->getStateUsing(fn (Promocion $record) => $record->estaVigente())
+                    ->label('Vale ahora')
+                    ->getStateUsing(fn (Promocion $record) => $record->aplicaEn(now()))
                     ->boolean(),
 
                 TextColumn::make('productos_count')

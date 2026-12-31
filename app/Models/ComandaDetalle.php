@@ -13,7 +13,7 @@ class ComandaDetalle extends Model
 
     protected $fillable = [
         'comanda_id', 'producto_id', 'presentacion_id', 'descripcion', 'cantidad', 'precio_unitario',
-        'nota', 'extras', 'incluye', 'envio', 'enviado_en', 'anulado_en', 'anulado_por', 'motivo_anulacion', 'cuenta',
+        'nota', 'extras', 'incluye', 'envio', 'enviado_en', 'anulado_en', 'anulado_por', 'motivo_anulacion', 'cuenta', 'pedido_en',
     ];
 
     protected $casts = [
@@ -24,6 +24,7 @@ class ComandaDetalle extends Model
         'envio' => 'integer',
         'cuenta' => 'integer',
         'enviado_en' => 'datetime',
+        'pedido_en' => 'datetime',
         'anulado_en' => 'datetime',
     ];
 

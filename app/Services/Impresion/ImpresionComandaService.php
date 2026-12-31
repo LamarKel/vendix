@@ -192,6 +192,7 @@ class ImpresionComandaService
         $separador();
 
         foreach ($doc->resumen as $etiqueta => $valor) {
+            $etiqueta = Str::ascii($etiqueta);
             $printer->text($etiqueta.str_repeat(' ', max(1, $columnas - strlen($etiqueta) - strlen($valor))).$valor."\n");
         }
 

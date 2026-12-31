@@ -424,7 +424,7 @@
             <button type="button" role="tab" class="ms-tab" wire:key="cat-{{ $cat->id }}" aria-selected="{{ $categoriaId === $cat->id ? 'true' : 'false' }}" wire:click="$set('categoriaId', {{ $cat->id }})">{{ $cat->nombre }}</button>
           @endforeach
         </div>
-        @php $menu = $this->menu(); $conFotos = $menu->contains(fn ($p) => $p['imagen'] !== null); @endphp
+        @php $menu = $this->menu(); $ofertas = $this->ofertasDeHoy(); $conFotos = $menu->contains(fn ($p) => $p['imagen'] !== null); @endphp
         <div class="ms-prods">
           @forelse ($menu as $p)
             <button type="button" class="ms-prod" wire:key="p-{{ $p['producto_id'] }}-{{ $p['presentacion_id'] }}" wire:click="tocarPlato({{ $p['producto_id'] }}, {{ $p['presentacion_id'] ?? 'null' }})">
@@ -433,7 +433,7 @@
               @elseif ($conFotos)
                 <span class="ms-foto"><x-filament::icon icon="heroicon-o-photo" /></span>
               @endif
-              <span class="ms-dato"><span>{{ $p['nombre'] }}@if ($p['detalle']) <span class="ms-gris">{{ $p['detalle'] }}</span>@endif</span><b class="ms-num">{{ $dinero($p['precio']) }}</b></span>
+              <span class="ms-dato"><span>{{ $p['nombre'] }}@if ($p['detalle']) <span class="ms-gris">{{ $p['detalle'] }}</span>@endif @isset($ofertas[$p['producto_id']])<small style="display:block;color:var(--verde);font-weight:600">{{ $ofertas[$p['producto_id']] }}</small>@endisset</span><b class="ms-num">{{ $dinero($p['precio']) }}</b></span>
             </button>
           @empty
             <p class="ms-vacio" style="grid-column:1/-1">No hay productos que mostrar.</p>

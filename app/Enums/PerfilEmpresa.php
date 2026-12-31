@@ -74,6 +74,7 @@ enum PerfilEmpresa: string
                 Modulo::VENTAS_CAJAS,
                 Modulo::RESTAURANTE,
                 Modulo::MAESTROS_DESCUENTOS,
+                Modulo::MAESTROS_PROMOCIONES,
                 Modulo::VENTAS_ARQUEO_CAJA,
                 Modulo::VENTAS_DELIVERY,
                 Modulo::INVENTARIO_KARDEX,

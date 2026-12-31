@@ -35,7 +35,7 @@ final class DocumentoComanda
         public readonly array $lineas,
         public readonly ?string $total,
         public readonly ?string $pie,
-        /** @var array<string, string> Del subtotal al total; vacío si no hay ITBIS que explicar. */
+        /** @var array<string, string> De los artículos al total: ofertas e ITBIS; vacío si no hay nada que explicar. */
         public readonly array $resumen = [],
         /** Área donde sale (0 = la cocina de siempre) y su nombre. */
         public readonly int $areaId = 0,
@@ -154,10 +154,16 @@ final class DocumentoComanda
         );
     }
 
-    /** @param array<string, string> $t  @return array<string, string> */
+    /** Ofertas (los artículos van a su precio) e ITBIS. @param array<string, mixed> $t  @return array<string, string> */
     private static function resumen(array $t): array
     {
-        return (float) $t['total_itbis'] <= 0 ? [] : [
+        $ofertas = [];
+        foreach ($t['ofertas'] as $nombre => $monto) {
+            $ofertas['Oferta '.mb_strimwidth((string) $nombre, 0, 24, '...')] = '-'.number_format((float) $monto, 2);
+        }
+
+        return (float) $t['total_itbis'] <= 0 ? $ofertas : [
+            ...$ofertas,
             'Monto bruto' => number_format((float) $t['subtotal'], 2),
             'ITBIS' => number_format((float) $t['total_itbis'], 2),
         ];

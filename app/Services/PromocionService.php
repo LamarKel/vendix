@@ -7,223 +7,162 @@ namespace App\Services;
 use App\Enums\TipoPromocion;
 use App\Models\Empresa;
 use App\Models\Promocion;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 /**
- * Resuelve las promociones vigentes aplicables a un conjunto de líneas de venta. Devuelve
- * las líneas con el descuento de promoción ya inyectado en `descuento` (campo monetario de
- * DetalleVenta), sin tocar el descuento global (que sigue siendo responsabilidad de
- * VentaService::resolverDescuentoGlobal()).
+ * Resuelve las promociones vigentes de unas líneas de venta y pone su descuento en `descuento` (campo
+ * monetario de DetalleVenta), sin tocar el descuento global (VentaService::resolverDescuentoGlobal()).
  *
- * Para 2×1: duplica la cantidad y descuenta las unidades bonificadas al precio unitario.
- * Para porcentaje/monto fijo: calcula el descuento sobre el bruto de la línea.
+ * El mismo producto puede venir en varias líneas (rondas de una mesa, tamaños, extras): la promoción se
+ * calcula sobre todas juntas. Si un producto tiene varias, gana la que más descuenta; no se suman.
  */
 class PromocionService
 {
     /**
-     * Aplica las promociones vigentes a las líneas del carrito.
-     *
-     * @param  array<int, array<string, mixed>>  $lineas  Líneas del carrito (producto_id, cantidad, precio_unitario, descuento...).
+     * @param  array<int, array<string, mixed>>  $lineas  producto_id, cantidad, precio_unitario, descuento... `pedido_en`
+     *                                                    (solo lo pone un service, nunca el navegador) es el momento que cuenta para la oferta; sin él, $momento.
      * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<string, mixed>>}
-     *     [0] Líneas con descuento de promoción aplicado.
-     *     [1] Info de promociones aplicadas (para mostrar en el POS).
+     *                                                                                         [0] Líneas con descuento de promoción aplicado.
+     *                                                                                         [1] Info de promociones aplicadas, una por línea descontada.
      */
-    public function aplicar(array $lineas, Empresa $empresa, ?string $fecha = null): array
+    public function aplicar(array $lineas, Empresa $empresa, ?CarbonInterface $momento = null): array
     {
-        $fecha ??= now()->toDateString();
+        $momento ??= now();
+        $productosIds = array_values(array_unique(array_filter(array_column($lineas, 'producto_id'))));
 
-        $productosIds = array_filter(array_column($lineas, 'producto_id'));
-
-        if (empty($productosIds)) {
+        if ($productosIds === []) {
             return [$lineas, []];
         }
 
-        // Cargar todas las promociones vigentes que aplican a alguno de los productos del carrito.
+        $momentos = array_map(fn (array $l) => CarbonImmutable::parse($l['pedido_en'] ?? $momento), $lineas);
+
+        // Un día antes: una oferta de noche puede seguir valiendo de madrugada.
         $promociones = Promocion::where('empresa_id', $empresa->id)
-            ->vigentes($fecha)
+            ->where('activa', true)
+            ->where('fecha_inicio', '<=', max($momentos)->toDateString())
+            ->where('fecha_fin', '>=', min($momentos)->subDay()->toDateString())
             ->whereHas('productos', fn ($q) => $q->whereIn('productos.id', $productosIds))
             ->with(['productos' => fn ($q) => $q->whereIn('productos.id', $productosIds)])
+            ->orderBy('id')
             ->get();
 
-        if ($promociones->isEmpty()) {
-            return [$lineas, []];
+        $aplicadas = [];
+
+        foreach ($productosIds as $productoId) {
+            $suyas = $promociones->filter(fn (Promocion $p) => $p->productos->contains('id', $productoId));
+            $pendientes = array_keys(array_filter($lineas, fn (array $l) => ($l['producto_id'] ?? null) == $productoId));
+
+            // Casi siempre es una vuelta. Son más si unas líneas se pidieron con una oferta y otras con otra.
+            while ($pendientes !== [] && $suyas->isNotEmpty()) {
+                $mejor = null;
+
+                foreach ($suyas as $promo) {
+                    $valen = array_values(array_filter($pendientes, fn (int $i) => $promo->aplicaEn($momentos[$i])));
+                    $descuentos = $this->descuentos($promo, array_intersect_key($lineas, array_flip($valen)));
+                    $total = array_reduce($descuentos, fn (string $s, string $d) => bcadd($s, $d, 2), '0');
+
+                    if (bccomp($total, $mejor['total'] ?? '0', 2) > 0) {
+                        $mejor = ['promo' => $promo, 'lineas' => $valen, 'descuentos' => $descuentos, 'total' => $total];
+                    }
+                }
+
+                if ($mejor === null) {
+                    break;
+                }
+
+                foreach ($mejor['descuentos'] as $i => $descuento) {
+                    if (bccomp($descuento, '0', 2) <= 0) {
+                        continue;
+                    }
+
+                    $lineas[$i]['descuento'] = bcadd((string) ($lineas[$i]['descuento'] ?? '0'), $descuento, 2);
+                    $lineas[$i]['_promocion_id'] = $mejor['promo']->id;
+                    $lineas[$i]['_promocion_nombre'] = $mejor['promo']->nombre;
+                    $lineas[$i]['_promocion_tipo'] = $mejor['promo']->tipo->value;
+                    $aplicadas[] = [
+                        'promocion_id' => $mejor['promo']->id,
+                        'nombre' => $mejor['promo']->nombre,
+                        'tipo' => $mejor['promo']->tipo->value,
+                        'producto_id' => $productoId,
+                        'descuento_aplicado' => $descuento,
+                    ];
+                }
+
+                $pendientes = array_values(array_diff($pendientes, $mejor['lineas']));
+                $suyas = $suyas->reject(fn (Promocion $p) => $p->is($mejor['promo']));
+            }
         }
 
-        // Indexar: producto_id → mejor promoción (si un producto tiene varias vigentes,
-        // se elige la que dé mayor descuento — calculado por línea más abajo).
-        $promoPorProducto = $this->indexarMejorPromocion($promociones, $lineas);
-
-        $promocionesAplicadas = [];
-
-        $lineas = array_map(function (array $linea) use ($promoPorProducto, &$promocionesAplicadas) {
-            $productoId = $linea['producto_id'] ?? null;
-
-            if ($productoId === null || ! isset($promoPorProducto[$productoId])) {
-                return $linea;
-            }
-
-            $promo = $promoPorProducto[$productoId];
-            $cantidad = (string) ($linea['cantidad'] ?? '0');
-            $precioUnitario = (string) ($linea['precio_unitario'] ?? '0');
-            $descuentoExistente = (string) ($linea['descuento'] ?? '0');
-
-            $resultado = match ($promo->tipo) {
-                TipoPromocion::PORCENTAJE => $this->aplicarPorcentaje($precioUnitario, $cantidad, $descuentoExistente, $promo),
-                TipoPromocion::MONTO_FIJO => $this->aplicarMontoFijo($precioUnitario, $cantidad, $descuentoExistente, $promo),
-                TipoPromocion::DOS_POR_UNO => $this->aplicarDosPorUno($precioUnitario, $cantidad, $descuentoExistente),
-            };
-
-            $linea['descuento'] = $resultado['descuento'];
-            $linea['cantidad'] = $resultado['cantidad'];
-            $linea['_promocion_id'] = $promo->id;
-            $linea['_promocion_nombre'] = $promo->nombre;
-            $linea['_promocion_tipo'] = $promo->tipo->value;
-
-            $promocionesAplicadas[] = [
-                'promocion_id' => $promo->id,
-                'nombre' => $promo->nombre,
-                'tipo' => $promo->tipo->value,
-                'producto_id' => $productoId,
-                'descuento_aplicado' => $resultado['descuento'],
-            ];
-
-            return $linea;
-        }, $lineas);
-
-        return [$lineas, $promocionesAplicadas];
+        return [$lineas, $aplicadas];
     }
 
     /**
-     * Devuelve las promociones vigentes para una empresa, con sus productos, para mostrar
-     * en la UI del POS.
+     * Las que valen en este momento (día y hora incluidos), con sus productos, para mostrarlas al vender.
      *
      * @return Collection<int, Promocion>
      */
-    public function vigentes(Empresa $empresa, ?string $fecha = null): Collection
+    public function vigentes(Empresa $empresa, ?CarbonInterface $momento = null): Collection
     {
-        $fecha ??= now()->toDateString();
+        $momento ??= now();
 
         return Promocion::where('empresa_id', $empresa->id)
-            ->vigentes($fecha)
+            ->where('activa', true)
             ->with('productos:id,nombre,codigo')
             ->orderBy('nombre')
-            ->get();
-    }
-
-    // ── Tipos de descuento ──────────────────────────────────────
-
-    /**
-     * Descuento porcentual: valor% sobre el bruto de la línea.
-     *
-     * @return array{descuento: string, cantidad: string}
-     */
-    private function aplicarPorcentaje(string $precioUnitario, string $cantidad, string $descuentoExistente, Promocion $promo): array
-    {
-        $bruto = bcmul($precioUnitario, $cantidad, 4);
-        $descuentoPromo = $this->bcround(bcdiv(bcmul($bruto, (string) $promo->valor, 4), '100', 4));
-
-        // No exceder el bruto
-        $descuentoTotal = bcadd($descuentoExistente, $descuentoPromo, 2);
-        if (bccomp($descuentoTotal, $bruto, 2) > 0) {
-            $descuentoTotal = $bruto;
-        }
-
-        return ['descuento' => $descuentoTotal, 'cantidad' => $cantidad];
+            ->get()
+            ->filter(fn (Promocion $p) => $p->aplicaEn($momento))
+            ->values();
     }
 
     /**
-     * Descuento de monto fijo: se resta $promo->valor por cada unidad.
+     * Lo que descuenta la promoción en cada línea; nunca más de lo que queda por pagar de ella.
      *
-     * @return array{descuento: string, cantidad: string}
+     * @param  array<int, array<string, mixed>>  $lineas
+     * @return array<int, string>
      */
-    private function aplicarMontoFijo(string $precioUnitario, string $cantidad, string $descuentoExistente, Promocion $promo): array
+    private function descuentos(Promocion $promo, array $lineas): array
     {
-        $descuentoPromo = $this->bcround(bcmul((string) $promo->valor, $cantidad, 4));
-        $bruto = bcmul($precioUnitario, $cantidad, 4);
+        $precio = fn (array $l): string => (string) ($l['precio_unitario'] ?? '0');
+        $cantidad = fn (array $l): string => (string) ($l['cantidad'] ?? '0');
 
-        $descuentoTotal = bcadd($descuentoExistente, $descuentoPromo, 2);
-        if (bccomp($descuentoTotal, $bruto, 2) > 0) {
-            $descuentoTotal = $bruto;
-        }
-
-        return ['descuento' => $descuentoTotal, 'cantidad' => $cantidad];
-    }
-
-    /**
-     * 2×1: por cada par de unidades, una es gratis. La cantidad no cambia; el descuento es
-     * el precio de las unidades bonificadas.
-     *
-     * Ejemplo: cantidad 5 a $100 → 2 unidades gratis (pares: 2), descuento = 2 × $100 = $200.
-     *
-     * @return array{descuento: string, cantidad: string}
-     */
-    private function aplicarDosPorUno(string $precioUnitario, string $cantidad, string $descuentoExistente): array
-    {
-        // Unidades bonificadas = floor(cantidad / 2)
-        $cantidadEntera = (int) floor((float) $cantidad);
-        $unidadesGratis = (string) intdiv($cantidadEntera, 2);
-
-        $descuentoPromo = $this->bcround(bcmul($precioUnitario, $unidadesGratis, 4));
-        $bruto = bcmul($precioUnitario, $cantidad, 4);
-
-        $descuentoTotal = bcadd($descuentoExistente, $descuentoPromo, 2);
-        if (bccomp($descuentoTotal, $bruto, 2) > 0) {
-            $descuentoTotal = $bruto;
-        }
-
-        return ['descuento' => $descuentoTotal, 'cantidad' => $cantidad];
-    }
-
-    // ── Helpers ─────────────────────────────────────────────────
-
-    /**
-     * Si un producto tiene varias promociones vigentes, elige la que dé mayor descuento.
-     *
-     * @return array<int, Promocion>  producto_id → Promocion ganadora
-     */
-    private function indexarMejorPromocion(Collection $promociones, array $lineas): array
-    {
-        // Indexar líneas por producto_id para calcular el descuento hipotético
-        $lineasPorProducto = [];
-        foreach ($lineas as $linea) {
-            $pid = $linea['producto_id'] ?? null;
-            if ($pid !== null) {
-                $lineasPorProducto[$pid] = $linea;
-            }
-        }
-
-        $mejores = [];
-
-        foreach ($promociones as $promo) {
-            foreach ($promo->productos as $producto) {
-                $pid = $producto->id;
-                $linea = $lineasPorProducto[$pid] ?? null;
-
-                if ($linea === null) {
-                    continue;
-                }
-
-                $cantidad = (string) ($linea['cantidad'] ?? '0');
-                $precioUnitario = (string) ($linea['precio_unitario'] ?? (string) $producto->precio);
-
-                $descuento = $this->calcularDescuentoHipotetico($promo, $precioUnitario, $cantidad);
-
-                if (! isset($mejores[$pid]) || bccomp($descuento, $mejores[$pid]['monto'], 2) > 0) {
-                    $mejores[$pid] = ['promo' => $promo, 'monto' => $descuento];
-                }
-            }
-        }
-
-        return array_map(fn ($entry) => $entry['promo'], $mejores);
-    }
-
-    private function calcularDescuentoHipotetico(Promocion $promo, string $precioUnitario, string $cantidad): string
-    {
-        return match ($promo->tipo) {
-            TipoPromocion::PORCENTAJE => $this->bcround(bcdiv(bcmul(bcmul($precioUnitario, $cantidad, 4), (string) $promo->valor, 4), '100', 4)),
-            TipoPromocion::MONTO_FIJO => $this->bcround(bcmul((string) $promo->valor, $cantidad, 4)),
-            TipoPromocion::DOS_POR_UNO => $this->bcround(bcmul($precioUnitario, (string) intdiv((int) floor((float) $cantidad), 2), 4)),
+        $descuentos = match ($promo->tipo) {
+            TipoPromocion::PORCENTAJE => array_map(fn (array $l) => bcdiv(bcmul(bcmul($precio($l), $cantidad($l), 6), (string) $promo->valor, 6), '100', 6), $lineas),
+            TipoPromocion::MONTO_FIJO => array_map(fn (array $l) => bcmul((string) $promo->valor, $cantidad($l), 6), $lineas),
+            TipoPromocion::DOS_POR_UNO => $this->dosPorUno($lineas, $precio, $cantidad),
         };
+
+        foreach ($descuentos as $i => $descuento) {
+            $queda = bcsub($this->bcround(bcmul($precio($lineas[$i]), $cantidad($lineas[$i]), 6)), (string) ($lineas[$i]['descuento'] ?? '0'), 2);
+            $descuento = $this->bcround($descuento);
+            $descuentos[$i] = bccomp($descuento, $queda, 2) > 0 ? (bccomp($queda, '0', 2) > 0 ? $queda : '0') : $descuento;
+        }
+
+        return $descuentos;
+    }
+
+    /**
+     * Por cada dos unidades una es gratis, contando todas las líneas: dos cervezas valen una aunque se
+     * pidan en rondas distintas. Con precios distintos (tamaños, extras) la gratis es la más barata.
+     *
+     * @param  array<int, array<string, mixed>>  $lineas
+     * @return array<int, string>
+     */
+    private function dosPorUno(array $lineas, callable $precio, callable $cantidad): array
+    {
+        $unidades = array_reduce($lineas, fn (string $s, array $l) => bcadd($s, $cantidad($l), 3), '0');
+        $gratis = bcdiv($unidades, '2', 0);
+        $descuentos = array_map(fn () => '0', $lineas);
+        uasort($lineas, fn (array $a, array $b) => bccomp($precio($a), $precio($b), 2));
+
+        foreach ($lineas as $i => $l) {
+            $toca = bccomp($gratis, $cantidad($l), 3) < 0 ? $gratis : $cantidad($l);
+            $descuentos[$i] = bcmul($precio($l), $toca, 6);
+            $gratis = bcsub($gratis, $toca, 3);
+        }
+
+        return $descuentos;
     }
 
     /**

@@ -557,10 +557,12 @@ class VentaService
             ? Cliente::where('empresa_id', $empresa->id)->find($datos['cliente_id'])
             : null;
 
-        [, , $acumulado, $descuentoGlobal] = $this->calcularLineas($datos, $lineas, $config, $estrategia, $empresa, $permitePrecioCero, $cliente);
+        [, , $acumulado, $descuentoGlobal, , , $promociones] = $this->calcularLineas($datos, $lineas, $config, $estrategia, $empresa, $permitePrecioCero, $cliente);
 
         return [
             ...$acumulado,
+            // Nombre de cada oferta => lo que descontó (ya restado del subtotal).
+            'ofertas' => collect($promociones)->groupBy('nombre')->map(fn ($g) => $g->reduce(fn (string $s, array $p) => bcadd($s, $p['descuento_aplicado'], 2), '0'))->all(),
             'descuento' => $descuentoGlobal,
             'total' => $this->calcularTotalFinal($acumulado, $descuentoGlobal),
         ];
@@ -1423,7 +1425,7 @@ class VentaService
 
         // Aplicar promociones vigentes antes de procesar líneas: el descuento por promoción
         // se inyecta en el campo `descuento` de cada línea (mismo campo que DetalleVenta usa).
-        [$lineas, $promocionesAplicadas] = $this->promocionService->aplicar($lineas, $empresa);
+        [$lineas, $promocionesAplicadas] = $this->promocionService->aplicar($lineas, $empresa, $this->fechaDelRespaldo);
 
         [$detalles, $productosLineas, $acumulado] = $this->procesarLineas($lineas, $config, $estrategia, $empresa, $permitePrecioCero);
 
@@ -1456,7 +1458,7 @@ class VentaService
         }
 
         if (bccomp($descuentoGlobal, '0', 2) === 0) {
-            return [$detalles, $productosLineas, $acumulado, '0.00', $descuentoId, $descuentoPorcentaje];
+            return [$detalles, $productosLineas, $acumulado, '0.00', $descuentoId, $descuentoPorcentaje, $promocionesAplicadas];
         }
 
         $proporcion = bcdiv($descuentoGlobal, $subtotalBruto, 12);
@@ -1466,7 +1468,7 @@ class VentaService
         $descuentoReal = bcsub($subtotalBruto, $acumulado['subtotal'], 2);
         $acumulado['subtotal'] = $subtotalBruto;
 
-        return [$detalles, $productosLineas, $acumulado, $descuentoReal, $descuentoId, $descuentoPorcentaje];
+        return [$detalles, $productosLineas, $acumulado, $descuentoReal, $descuentoId, $descuentoPorcentaje, $promocionesAplicadas];
     }
 
     /**

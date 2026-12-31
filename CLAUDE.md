@@ -333,6 +333,10 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
   agotado no impide cobrar (queda en negativo y sale en alertas); un artículo de un combo sí, y se revisa al pedir.
 - Anular o cancelar algo ya preparado puede sacar lo gastado como merma (casilla "La cocina ya lo preparó").
 - Devoluciones: `detalle_ventas.detalle_original_id` dice qué línea se devolvió (el mismo plato puede ir dos veces).
+- Ofertas (`PromocionService`, módulo Promociones): valen por `comanda_detalles.pedido_en` (cuándo se pidió), no por la hora del cobro;
+  `lineas[].pedido_en` solo lo pone un service. `Promocion::aplicaEn()` mira fechas, `dias` y horas (pueden cruzar la medianoche). Se
+  calcula por producto sobre todas sus líneas: el 2x1 junta rondas y regala la más barata; con cuenta dividida, dentro de cada parte.
+  Gana la que más descuenta, no se suman. `previsualizar()['ofertas']` (nombre => monto) es lo que explican la cuenta y la pantalla.
 - Pendiente: 10 % de propina legal (no se
   calcula: afecta total, ticket, 607 y e-CF) y vender sin internet (no pasa al respaldo local).
 

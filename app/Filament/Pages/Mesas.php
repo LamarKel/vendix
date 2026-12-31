@@ -30,6 +30,7 @@ use App\Services\Impresion\GavetaService;
 use App\Services\Impresion\ImpresionComandaService;
 use App\Services\Impresion\ImpresionService;
 use App\Services\PlanoService;
+use App\Services\PromocionService;
 use App\Support\ComprobanteVenta;
 use App\Support\DocumentoComanda;
 use App\Support\MensajeError;
@@ -248,6 +249,25 @@ class Mesas extends Page
                 return $p->presentaciones->map(fn ($pr) => ['imagen' => $imagen, 'producto_id' => $p->id, 'presentacion_id' => $pr->id,
                     'nombre' => $p->nombre, 'detalle' => $pr->nombre, 'precio' => (string) $pr->precio])->all();
             });
+    }
+
+    /** Productos con una oferta que vale ahora mismo => su nombre, para que el mesero la ofrezca. @return array<int, string> */
+    public function ofertasDeHoy(): array
+    {
+        $ofertas = [];
+        foreach (app(PromocionService::class)->vigentes($this->empresa()) as $promocion) {
+            foreach ($promocion->productos as $producto) {
+                $ofertas[$producto->id] = $promocion->nombre;
+            }
+        }
+
+        return $ofertas;
+    }
+
+    /** @return array<string, string> nombre de la oferta => descuento */
+    public function ofertasDe(Comanda $comanda): array
+    {
+        return app(ComandaService::class)->totales($comanda)['ofertas'];
     }
 
     public function puede(string $permiso): bool
@@ -803,6 +823,10 @@ class Mesas extends Page
 
     public function abrirCobro(?int $cuenta = null): void
     {
+        if ($this->comandaId !== null && $this->puedeCobrar()) {
+            $this->intentar(fn (ComandaService $s) => $s->actualizarTotal($this->empresa(), (int) $this->comandaId));
+        }
+
         $comanda = $this->comanda();
         $this->cuentaCobro = $comanda?->dividida() ? $cuenta : null;
         $this->personasCobro = 0;

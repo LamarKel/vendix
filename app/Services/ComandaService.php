@@ -163,6 +163,7 @@ class ComandaService
                         ? "{$producto->nombre} - {$presentacion->nombre}"
                         : $producto->nombre, 0, 255),
                     'cantidad' => 1,
+                    'pedido_en' => now(),
                     // El precio lleva sumados los extras.
                     'precio_unitario' => array_reduce($extras, fn (string $s, array $e) => bcadd($s, $e['precio'], 2), (string) ($presentacion?->precio ?? $producto->precio)),
                     'nota' => $nota ?: null,
@@ -558,6 +559,7 @@ class ComandaService
             }
 
             $comanda->update(['cuentas' => $numeros->count()]);
+            $this->recalcular($comanda);
 
             return $comanda;
         });
@@ -700,16 +702,40 @@ class ComandaService
             'cantidad' => (float) $d->cantidad,
             'precio_unitario' => (string) $d->precio_unitario,
             'extras' => $d->extras ?? [],
+            'pedido_en' => $d->pedido_en ?? $d->created_at,
         ])->all();
     }
 
     /** Desglose de la cuenta como se cobrará. @return array<string, string> */
     public function totales(Comanda $comanda, ?int $cuenta = null): array
     {
+        // Dividida: la suma de las partes. Una oferta 2x1 cuenta dentro de cada cuenta, que es lo que paga cada quien.
+        if ($cuenta === null && $comanda->dividida()) {
+            $suma = ['subtotal' => '0.00', 'total_itbis' => '0.00', 'total' => '0.00', 'ofertas' => []];
+
+            foreach ($comanda->detalles()->whereNull('anulado_en')->reorder()->distinct()->pluck('cuenta') as $n) {
+                $parte = $this->totales($comanda, (int) $n);
+                foreach (['subtotal', 'total_itbis', 'total'] as $campo) {
+                    $suma[$campo] = bcadd($suma[$campo], (string) $parte[$campo], 2);
+                }
+                foreach ($parte['ofertas'] as $nombre => $monto) {
+                    $suma['ofertas'][$nombre] = bcadd($suma['ofertas'][$nombre] ?? '0', $monto, 2);
+                }
+            }
+
+            return $suma;
+        }
+
         $lineas = $this->lineasParaVenta($comanda, $cuenta);
 
-        return $lineas === [] ? ['subtotal' => '0.00', 'total_itbis' => '0.00', 'total' => '0.00']
+        return $lineas === [] ? ['subtotal' => '0.00', 'total_itbis' => '0.00', 'total' => '0.00', 'ofertas' => []]
             : $this->ventas->previsualizar(['lineas' => $lineas], $comanda->empresa);
+    }
+
+    /** Pudieron editar o apagar una oferta con la mesa abierta: lo que se enseña debe ser lo que se cobra. */
+    public function actualizarTotal(Empresa $empresa, int $comandaId): void
+    {
+        DB::transaction(fn () => $this->recalcular($this->bloquear($empresa, $comandaId)));
     }
 
     /** Total con ITBIS según la empresa: el mismo que se cobrará. */

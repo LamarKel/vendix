@@ -58,6 +58,9 @@
     </div>
 
     <div class="ms-pie">
+      @foreach ($this->ofertasDe($comanda) as $nombreOferta => $montoOferta)
+        <div class="ms-fila" wire:key="oferta-{{ $loop->index }}"><span style="color:var(--verde);font-weight:600">{{ $nombreOferta }}</span><span class="ms-num" style="color:var(--verde);font-weight:600">-{{ $dinero($montoOferta) }}</span></div>
+      @endforeach
       <div class="ms-fila"><span class="ms-gris">Total</span><span class="ms-total ms-num">{{ $dinero($comanda->total) }}</span></div>
       @if ($toma && $nuevas->isNotEmpty())
         <button type="button" class="ms-btn ms-btn-p" wire:click="enviar" wire:loading.attr="disabled" wire:target="enviar">Enviar comanda</button>

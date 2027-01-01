@@ -7,6 +7,8 @@
     <style>
         .titulo { font-size: 20px; font-weight: bold; }
         .plato { font-size: 15px; font-weight: bold; }
+        .gancho { height: 25mm; }
+        .aparte { margin-top: 4mm; }
         .total { font-size: 15px; font-weight: bold; }
     </style>
 </head>
@@ -14,6 +16,7 @@
 <script>window.onafterprint = function() { window.close(); };</script>
     @foreach ($documentos as $documento)
     <div class="hoja" @if (! $loop->last) style="break-after: page" @endif>
+        @if ($documento->tipo !== \App\Support\DocumentoComanda::CUENTA)<div class="gancho"></div>@endif
         <p class="centro negrita">{{ $documento->encabezado }}</p>
         <p class="centro titulo">{{ $documento->titulo }}</p>
         @foreach ($documento->datos as $dato)
@@ -25,7 +28,7 @@
                 <table><tr><td>{{ $linea['cantidad'] }} x {{ $linea['descripcion'] }}</td><td class="derecha">{{ $linea['importe'] }}</td></tr></table>
                 @foreach ($linea['detalle'] as $detalle)<p>&nbsp;&nbsp;{{ $detalle }}</p>@endforeach
             @else
-                <p class="plato">{{ $linea['cantidad'] }} x {{ $linea['descripcion'] }}</p>
+                <p class="plato {{ $loop->first ? '' : 'aparte' }}">{{ $linea['cantidad'] }} x {{ $linea['descripcion'] }}</p>
                 @foreach ($linea['detalle'] as $detalle)<p class="negrita">&nbsp;&nbsp;{{ $detalle }}</p>@endforeach
                 @if ($linea['nota'])<p class="negrita">&nbsp;&nbsp;&gt;&gt; {{ mb_strtoupper($linea['nota']) }}</p>@endif
             @endif

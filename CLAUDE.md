@@ -314,7 +314,8 @@ otras cuentas abiertas), porque al cobrar ya se sirvió.
   uno a su impresora (los de navegador, juntos en una ventana). No confundir con `areas_restaurante` (Salón, Terraza).
 - Papeles: `App\Support\DocumentoComanda` (cocina, anulación, cuenta) es la única fuente para térmica
   (`ImpresionComandaService`) y navegador (`route('comandas.imprimir')`). Sin impresora con módulo
-  Cocina, la comanda sale por la de Facturación.
+  Cocina, la comanda sale por la de Facturación. Cocina y anulación llevan arriba un blanco para el gancho
+  (`LINEAS_PARA_EL_GANCHO`) y una línea entre artículos; la cuenta del cliente no.
 - Permisos: `comandas.tomar`, `comandas.cobrar`, `comandas.dividir` (también el pago entre varios), `comandas.anular`, `mesas.administrar`. Roles Mesero y Cajera solo
   en empresas con perfil restaurante. Demo: `RestauranteDemoSeeder` (`demo-restaurante`).
 - Extras (`GrupoExtra` → `OpcionExtra`, Restaurante → Extras; `minimo`/`maximo` por grupo): `ExtrasService::resolver()`

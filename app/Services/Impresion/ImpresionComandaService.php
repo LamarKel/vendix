@@ -140,6 +140,10 @@ class ImpresionComandaService
         $linea = fn (string $texto, int $cols) => $printer->text(wordwrap(Str::ascii($texto), $cols, "\n", true)."\n");
         $separador = fn () => $printer->text(str_repeat('-', $columnas)."\n");
 
+        if ($doc->tipo !== DocumentoComanda::CUENTA) {
+            $printer->feed(DocumentoComanda::LINEAS_PARA_EL_GANCHO);
+        }
+
         $printer->setJustification(Printer::JUSTIFY_CENTER);
         $printer->setEmphasis(true);
         $linea($doc->encabezado, $columnas);
@@ -155,7 +159,7 @@ class ImpresionComandaService
 
         $separador();
 
-        foreach ($doc->lineas as $l) {
+        foreach ($doc->lineas as $i => $l) {
             if ($l['importe'] !== null) {
                 $texto = "{$l['cantidad']} x {$l['descripcion']}";
                 $partes = explode("\n", wordwrap(Str::ascii($texto), $columnas - strlen($l['importe']) - 1, "\n", true));
@@ -170,6 +174,10 @@ class ImpresionComandaService
                 }
 
                 continue;
+            }
+
+            if ($i > 0) {
+                $printer->feed();
             }
 
             // Cocina: letra al doble de alto para leerse de lejos.

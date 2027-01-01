@@ -172,6 +172,25 @@ class RestauranteTest extends TestCase
         $this->assertStringContainsString('Mesa 1', $bytes);
     }
 
+    public function test_la_comanda_deja_espacio_para_el_gancho_y_entre_articulos_y_la_cuenta_no(): void
+    {
+        $comanda = $this->servicio->abrirMesa($this->empresa, $this->mesa->id, $this->mesero);
+        $papas = Producto::create(['empresa_id' => $this->empresa->id, 'codigo' => 'PAP2', 'nombre' => 'Papas', 'tipo' => TipoProducto::PRODUCTO, 'costo' => 10, 'precio' => 50, 'tasa_itbis' => TasaItbis::EXENTO, 'controla_stock' => false, 'activo' => true]);
+        foreach ([$this->plato, $papas] as $p) {
+            $this->servicio->agregar($this->empresa, $comanda->id, $this->mesero, $p->id);
+        }
+        $this->servicio->enviar($this->empresa, $comanda->id, $this->mesero);
+        $avance = fn (int $lineas): string => "\x1bd".chr($lineas);
+        $imprimir = fn (DocumentoComanda $d): string => app(ImpresionComandaService::class)->bytes($d, AnchoPapel::MM80);
+
+        $cocina = $imprimir(DocumentoComanda::cocinaPorArea($comanda->fresh(), 1)[0]);
+        $gancho = $avance(DocumentoComanda::LINEAS_PARA_EL_GANCHO);
+        $this->assertLessThan(strpos($cocina, 'COMANDA'), strpos($cocina, $gancho));
+        $this->assertStringContainsString("1 x Hamburguesa\n\x1d!\x00\x1bE\x00\n", $cocina);
+
+        $this->assertStringNotContainsString($gancho, $imprimir(DocumentoComanda::cuenta($comanda->fresh())));
+    }
+
     public function test_lo_enviado_no_se_quita_solo_se_anula_con_permiso_y_motivo(): void
     {
         $comanda = $this->abrirConPlatos(2);

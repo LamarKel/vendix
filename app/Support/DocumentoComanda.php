@@ -23,6 +23,9 @@ final class DocumentoComanda
 
     public const CUENTA = 'cuenta';
 
+    /** En blanco arriba (unos 2.5 cm) para enganchar la comanda en la cocina sin tapar lo pedido. */
+    public const LINEAS_PARA_EL_GANCHO = 6;
+
     /**
      * @param  array<int, string>  $datos
      * @param  array<int, array{cantidad: string, descripcion: string, detalle: array<int, string>, nota: ?string, importe: ?string}>  $lineas

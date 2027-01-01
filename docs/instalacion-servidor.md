@@ -86,3 +86,9 @@ Si un día no sube, el super-admin lo ve en el Escritorio.
 
 **Se perdió el servidor:** instale uno nuevo (sección 2), corra `configurar-respaldo.sh` con los mismos datos, la
 misma carpeta y la clave guardada, y después `restaurar-respaldo.sh`. Se pierde solo lo vendido desde el último respaldo.
+
+## 8. Dejar un servidor de pruebas en cero
+
+`bash /var/www/vendix/scripts/vaciar-servidor.sh` borra todas las empresas, usuarios, ventas y fotos sin reinstalar:
+guarda antes una copia en `/root/vendix-antes-de-vaciar`, cambia el dominio si se le da otro (el registro A debe existir
+ya), crea un súper administrador con contraseña nueva y la primera empresa. **Nunca en un servidor con un cliente.**

@@ -159,7 +159,9 @@ class RespaldoService
         $copia = config('instalacion.respaldo.copia_directorio');
 
         if (blank($copia)) {
-            $avisos[] = 'El respaldo quedó solo en este equipo. Configure RESPALDO_COPIA_DIRECTORIO (otro disco, USB o carpeta sincronizada).';
+            if (blank(config('instalacion.respaldo.nube.bucket'))) {
+                $avisos[] = 'El respaldo quedó solo en este equipo. Configure RESPALDO_COPIA_DIRECTORIO (otro disco, USB o carpeta sincronizada) o la nube (scripts/configurar-respaldo.sh).';
+            }
 
             return null;
         }

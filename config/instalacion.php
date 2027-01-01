@@ -59,6 +59,19 @@ return [
         'directorio' => env('RESPALDO_DIRECTORIO'),
         'copia_directorio' => env('RESPALDO_COPIA_DIRECTORIO'),
         'pg_dump' => env('RESPALDO_PG_DUMP', 'pg_dump'),
+
+        // Fuera del servidor, cifrado (Cloudflare R2 u otro S3). Lo llena erp:configurar-respaldo.
+        'nube' => [
+            'endpoint' => env('RESPALDO_NUBE_ENDPOINT'),
+            'region' => env('RESPALDO_NUBE_REGION', 'auto'),
+            'bucket' => env('RESPALDO_NUBE_BUCKET'),
+            'llave' => env('RESPALDO_NUBE_LLAVE'),
+            'secreto' => env('RESPALDO_NUBE_SECRETO'),
+            'carpeta' => env('RESPALDO_NUBE_CARPETA', 'vendix'),
+            'retencion_dias' => (int) env('RESPALDO_NUBE_RETENCION_DIAS', 30),
+            // Cifra lo que sube. Guardarla también FUERA del servidor: sin ella no se abre ningún respaldo.
+            'clave' => env('RESPALDO_CLAVE'),
+        ],
     ],
 
 ];

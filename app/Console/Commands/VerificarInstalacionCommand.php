@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Services\RespaldoNubeService;
 use App\Services\RespaldoService;
 use Database\Seeders\FilamentAdminSeeder;
 use Illuminate\Console\Command;
@@ -75,7 +76,10 @@ class VerificarInstalacionCommand extends Command
             $ultimo === null ? 'Último respaldo: nunca (php artisan erp:respaldo)' : 'Último respaldo: '.$ultimo->diffForHumans(),
             $ultimo !== null && $ultimo->greaterThan(now()->subDays(2)),
         );
-        $this->aviso('Segunda ubicación de respaldo (RESPALDO_COPIA_DIRECTORIO)', filled(config('instalacion.respaldo.copia_directorio')));
+        $nube = app(RespaldoNubeService::class);
+        $nube->configurado()
+            ? $this->aviso($nube->alerta() ?? 'Respaldo cifrado en la nube, al día', $nube->alerta() === null)
+            : $this->aviso('Segunda ubicación de respaldo (scripts/configurar-respaldo.sh o RESPALDO_COPIA_DIRECTORIO)', filled(config('instalacion.respaldo.copia_directorio')));
 
         $this->newLine();
 

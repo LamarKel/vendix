@@ -41,9 +41,7 @@ Para probar sin dominio: `SIN_SSL=1 DOMINIO=IP-del-servidor ...`.
 1. Cree la primera empresa **antes de entrar** (sin ninguna, el panel da 404):
    `cd /var/www/vendix && sudo -u www-data php artisan erp:crear-empresa`. Las demás, desde el panel.
 2. Entre a `https://app.vendix.do/admin` con su correo.
-3. En el `.env` (`/var/www/vendix/.env`) defina `RESPALDO_COPIA_DIRECTORIO` (un volumen o disco
-   aparte) y corra `sudo -u www-data php artisan optimize`. Un respaldo en el mismo disco no sirve
-   si el servidor se pierde. Lo ideal además: activar los snapshots automáticos del proveedor.
+3. Respaldo fuera del servidor, antes de la primera venta: sección 7.
 4. `sudo -u www-data php artisan erp:verificar-instalacion`: no debe quedar nada en CRÍTICO.
 
 ## 4. Un cliente nuevo
@@ -71,3 +69,20 @@ reinicia el worker.
 | e-CF se quedan en Pendiente | `supervisorctl status` (worker en RUNNING) |
 | No hay respaldos | `crontab -l -u www-data` y `php artisan schedule:list` |
 | Certificado | `certbot renew --dry-run` (se renueva solo) |
+
+## 7. Respaldo fuera del servidor (Cloudflare R2)
+
+Cada madrugada (4:30) se sube una copia cifrada de la base y los archivos. Se guardan 30 días.
+
+1. Cloudflare → R2 → **Create bucket** (p. ej. `vendix-respaldos`), privado.
+2. R2 → **Manage API tokens** → crear uno con permiso **Object Read & Write** y solo para ese bucket. Copie el
+   Access Key ID, el Secret y el Account ID.
+3. En el servidor: `bash /var/www/vendix/scripts/configurar-respaldo.sh`. Pregunta esos datos, los prueba y hace
+   el primer respaldo. **Guarde la clave que enseña fuera del servidor**: sin ella no se abre ningún respaldo.
+4. `bash /var/www/vendix/scripts/probar-respaldo.sh` lo restaura en una base aparte y enseña lo que trae. Repítalo
+   una vez al mes.
+
+Si un día no sube, el super-admin lo ve en el Escritorio.
+
+**Se perdió el servidor:** instale uno nuevo (sección 2), corra `configurar-respaldo.sh` con los mismos datos, la
+misma carpeta y la clave guardada, y después `restaurar-respaldo.sh`. Se pierde solo lo vendido desde el último respaldo.

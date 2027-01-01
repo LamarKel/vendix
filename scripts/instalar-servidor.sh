@@ -132,6 +132,7 @@ if [[ ! -f .env ]]; then
     set_env SUPER_ADMIN_EMAIL "$CORREO"
     set_env SUPER_ADMIN_PASSWORD "$(cat "$ADMIN_PASS_FILE")"
     set_env DGII_FAKE_GATEWAY false
+    set_env RESPALDO_HORA 04:30
     chown "$APP_USER":"$APP_USER" .env; chmod 640 .env
 fi
 
@@ -225,6 +226,7 @@ cat <<FIN
   GUARDE ESTOS DATOS y cambie la contraseña al entrar (Perfil).
   ANTES DE ENTRAR cree la primera empresa (sin ninguna, el panel da 404):
     cd ${APP_DIR} && sudo -u ${APP_USER} php artisan erp:crear-empresa
-  Respaldo externo: defina RESPALDO_COPIA_DIRECTORIO en ${APP_DIR}/.env
+  Respaldo FUERA del servidor (hágalo antes de la primera venta):
+    bash ${APP_DIR}/scripts/configurar-respaldo.sh
 ==============================================================================
 FIN

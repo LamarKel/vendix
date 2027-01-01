@@ -41,6 +41,12 @@ if (config('instalacion.respaldo.activo')) {
         ->dailyAt((string) config('instalacion.respaldo.hora', '12:30'))
         ->withoutOverlapping()
         ->description('Respaldo de la base de datos y archivos');
+
+    // Si la nube falló (sin internet, caída del proveedor), se intenta otra vez cada hora.
+    Schedule::command('erp:respaldo --reintentar')
+        ->hourlyAt(50)
+        ->withoutOverlapping()
+        ->description('Subir a la nube el respaldo que quedó pendiente');
 }
 
 // PC de respaldo de la tienda (VENDIX_MODO=respaldo): copia del VPS cada minuto lo necesario para

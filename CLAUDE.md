@@ -108,6 +108,11 @@ Guía completa: `docs/instalacion-local.md` (PC del negocio) y `docs/instalacion
 - `php artisan erp:respaldo` (programado a diario) = `pg_dump` + zip de `storage/app` y `.env`, con
   retención y copia opcional a `RESPALDO_COPIA_DIRECTORIO`. Es global a la instalación, no por
   empresa.
+- Fuera del servidor: `RespaldoNubeService` sube cada respaldo CIFRADO (`CifradoArchivo`, libsodium, `RESPALDO_CLAVE`) a Cloudflare R2 u
+  otro S3 (`AlmacenS3`, cliente propio con firma V4, sin el SDK de Amazon). Estado en `respaldos/nube.json`; si falla no detiene nada:
+  queda pendiente, se reintenta cada hora y avisa (`RespaldoWidget` al super-admin, correo si hay MAIL_*). Scripts:
+  `configurar-respaldo.sh`, `probar-respaldo.sh` (restaura en una base aparte) y `restaurar-respaldo.sh` (reemplaza todo, en una
+  transacción, y recupera la `APP_KEY`). No confundir con el «respaldo local» (PC de la tienda sin internet).
 
 ### Errores que ve el usuario
 

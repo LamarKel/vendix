@@ -50,6 +50,21 @@ class ConfiguracionSettingsTest extends TestCase
         $this->assertSame('130123456', $this->empresaDefault->fresh()->rnc);
     }
 
+    public function test_sin_ecf_el_comprobante_por_defecto_no_sale_vacio(): void
+    {
+        $usuario = $this->usuarioAutorizado();
+        $this->empresaDefault->update(['usa_ecf' => false]);
+        $this->empresaDefault->config()->update(['tipo_comprobante_defecto' => '32']);
+
+        Livewire::actingAs($usuario)
+            ->test(ManageFacturacion::class)
+            ->assertFormSet(['tipo_comprobante_defecto' => 'B02'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('B02', $this->empresaDefault->config()->fresh()->tipo_comprobante_defecto);
+    }
+
     public function test_una_cedula_que_empieza_con_cero_se_guarda_completa(): void
     {
         // Persona física: su RNC es la cédula, que puede empezar con 00. Antes el campo era

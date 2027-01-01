@@ -6,6 +6,7 @@ use App\Enums\DocumentoImpreso;
 use App\Enums\FormaReembolso;
 use App\Enums\MetodoCosto;
 use App\Enums\ModoImpresionPos;
+use App\Enums\Modulo;
 use App\Enums\RedondeoPrecio;
 use App\Enums\TasaItbis;
 use App\Enums\TipoComprobante;
@@ -16,8 +17,8 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -58,7 +59,8 @@ class ManageFacturacion extends Page
             'aplica_itbis' => $config->aplica_itbis,
             'precio_incluye_itbis' => $config->precio_incluye_itbis,
             'tasa_itbis_defecto' => $config->tasa_itbis_defecto,
-            'tipo_comprobante_defecto' => $config->tipo_comprobante_defecto,
+            // Sin e-CF, el de fábrica (32) no está en la lista y el campo salía vacío: se enseña el que se usa de verdad.
+            'tipo_comprobante_defecto' => TipoComprobante::defectoParaEmpresa($config, $this->empresa()->usaEcf())->value,
             'permite_ventas_sin_comprobante' => $config->permite_ventas_sin_comprobante,
             'moneda' => $config->moneda,
             'modo_impresion_pos' => $config->modo_impresion_pos?->value,
@@ -237,7 +239,7 @@ class ManageFacturacion extends Page
                 Section::make('Delivery')
                     ->description('Cuándo devuelve el motorista el dinero que cobra.')
                     ->columnSpanFull()
-                    ->visible(fn () => Filament::getTenant()?->tieneModulo(\App\Enums\Modulo::VENTAS_DELIVERY) ?? false)
+                    ->visible(fn () => Filament::getTenant()?->tieneModulo(Modulo::VENTAS_DELIVERY) ?? false)
                     ->schema([
                         Toggle::make('delivery_rendir_cada_entrega')
                             ->label('El motorista rinde el dinero de cada entrega al volver')
